@@ -1,0 +1,200 @@
+"""Streaming detection job: Kafka `events.text` -> windowed counts -> spike scores -> alerts.
+
+Pipeline (docs/PLAN.md "Detection, version 1"):
+  1. Parse TextEvent JSON, drop duplicate event_ids (collector restarts can replay events).
+  2. Sliding window (15 min, every 5 min) per (source, lang, topic): event count and distinct
+     non-bot users. Stateful, runs in `update` mode so alerts fire as soon as a window crosses
+     the thresholds. A window may be emitted several times as it grows; the alert upsert key
+     (run_id, alert_id) makes that safe.
+  3. Per micro-batch (`foreachBatch`): join baselines (or the global default), score, filter,
+     then write to Kafka `alerts` and upsert into MongoDB.
+
+Live and backtest runs use this same job; only --run-id and --starting-offsets differ.
+
+Run: python -m streaming.detect --run-id live   (needs JDK 17 or 21; see CLAUDE.md)
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import functions as F
+from pyspark.sql import types as T
+
+log = logging.getLogger("streaming.detect")
+
+KAFKA_PACKAGE = "org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0"
+
+EVENT_SCHEMA = T.StructType(
+    [
+        T.StructField("event_id", T.StringType()),
+        T.StructField("source", T.StringType()),
+        T.StructField("event_time", T.StringType()),
+        T.StructField("lang", T.StringType()),
+        T.StructField("topic", T.StringType()),
+        T.StructField("user", T.StringType()),
+        T.StructField("is_bot", T.BooleanType()),
+    ]
+)
+ISO_FMT = "yyyy-MM-dd'T'HH:mm:ss'Z'"
+KEYS = ["source", "lang", "topic"]
+
+
+def parse_events(df: DataFrame) -> DataFrame:
+    """JSON string column `value` -> typed columns, with `ts` as a timestamp."""
+    return (
+        df.select(F.from_json(F.col("value").cast("string"), EVENT_SCHEMA).alias("e"))
+        .select("e.*")
+        .where(F.col("event_id").isNotNull() & F.col("event_time").isNotNull())
+        .withColumn("ts", F.to_timestamp("event_time"))
+    )
+
+
+def aggregate_windows(events: DataFrame, cfg: dict[str, Any]) -> DataFrame:
+    """Window counts per topic. Works on batch and streaming frames (needs `ts`)."""
+    det = cfg["detection"]
+    return (
+        events.groupBy(
+            F.window("ts", f"{det['window_minutes']} minutes", f"{det['slide_minutes']} minutes"),
+            *KEYS,
+        )
+        .agg(
+            F.count("*").alias("event_count"),
+            # Exact distinct count; countDistinct is not allowed in streaming aggregation.
+            F.size(F.collect_set(F.when(~F.col("is_bot"), F.col("user")))).alias("unique_users"),
+        )
+        .select(
+            *KEYS,
+            F.col("window.start").alias("window_start"),
+            F.col("window.end").alias("window_end"),
+            "event_count",
+            "unique_users",
+        )
+        .where(F.col("unique_users") >= det["min_unique_users"])  # cheap pre-filter
+    )
+
+
+def score_alerts(
+    windows: DataFrame, baselines: DataFrame | None, cfg: dict[str, Any]
+) -> DataFrame:
+    """Join baselines (default when missing), compute the spike score, keep real alerts.
+
+    baselines columns used: source, lang, topic, mean_count, std_count (docs/CONTRACTS.md).
+    """
+    det = cfg["detection"]
+    default = det["default_baseline"]
+    df = windows
+    if baselines is not None:
+        b = baselines.select(*KEYS, F.col("mean_count").alias("_mean"), F.col("std_count").alias("_std"))
+        df = df.join(F.broadcast(b), KEYS, "left")
+    else:
+        df = df.withColumn("_mean", F.lit(None).cast("double")).withColumn(
+            "_std", F.lit(None).cast("double")
+        )
+    df = (
+        df.withColumn("baseline_mean", F.coalesce("_mean", F.lit(float(default["mean_count"]))))
+        .withColumn("baseline_std", F.coalesce("_std", F.lit(float(default["std_count"]))))
+        .drop("_mean", "_std")
+        .withColumn(
+            "score",
+            (F.col("event_count") - F.col("baseline_mean"))
+            / F.greatest(F.col("baseline_std"), F.lit(float(det["min_std"]))),
+        )
+        .where((F.col("unique_users") >= det["min_unique_users"]) & (F.col("score") >= det["min_score"]))
+    )
+    return df.select(
+        *KEYS,
+        F.date_format("window_start", ISO_FMT).alias("window_start"),
+        F.date_format("window_end", ISO_FMT).alias("window_end"),
+        "event_count",
+        "unique_users",
+        "baseline_mean",
+        "baseline_std",
+        "score",
+    )
+
+
+def load_baselines(spark: SparkSession, cfg: dict[str, Any]) -> DataFrame | None:
+    """Baselines for the configured window length, or None if the table doesn't exist yet."""
+    det = cfg["detection"]
+    path = det["baselines_path"]
+    if not Path(path).exists():
+        log.warning("no baselines at %s; using the global default baseline", path)
+        return None
+    return spark.read.parquet(path).where(F.col("window_minutes") == det["window_minutes"])
+
+
+def build_spark(cfg: dict[str, Any], *, with_kafka: bool = True) -> SparkSession:
+    os.environ.setdefault("PYSPARK_PYTHON", sys.executable)  # workers = driver's interpreter
+    builder = (
+        SparkSession.builder.appName("wikipulse-detect")
+        .config("spark.sql.session.timeZone", "UTC")
+        .config("spark.sql.shuffle.partitions", cfg["detection"]["shuffle_partitions"])
+    )
+    if master := os.environ.get("SPARK_MASTER"):  # default: local[*] when run with python
+        builder = builder.master(master)
+    if with_kafka:
+        builder = builder.config("spark.jars.packages", KAFKA_PACKAGE)
+    return builder.getOrCreate()
+
+
+def run(cfg: dict[str, Any], *, run_id: str, starting_offsets: str) -> None:
+    from streaming.sinks import AlertSink
+
+    det = cfg["detection"]
+    spark = build_spark(cfg)
+    spark.sparkContext.setLogLevel("WARN")
+    baselines = load_baselines(spark, cfg)
+    sink = AlertSink(cfg, run_id)
+
+    raw = (
+        spark.readStream.format("kafka")
+        .option("kafka.bootstrap.servers", cfg["kafka"]["bootstrap_servers"])
+        .option("subscribe", cfg["kafka"]["topics"]["events"])
+        .option("startingOffsets", starting_offsets)
+        .option("failOnDataLoss", "false")
+        .load()
+    )
+    events = (
+        parse_events(raw)
+        .withWatermark("ts", f"{det['watermark_minutes']} minutes")
+        .dropDuplicatesWithinWatermark(["event_id"])
+    )
+    windows = aggregate_windows(events, cfg)
+
+    def process(batch: DataFrame, batch_id: int) -> None:
+        alerts = score_alerts(batch, baselines, cfg).collect()  # alerts are rare
+        sink.write([r.asDict() for r in alerts])
+        log.info("batch %d: %d alert rows", batch_id, len(alerts))
+
+    query = (
+        windows.writeStream.outputMode("update")
+        .foreachBatch(process)
+        .option("checkpointLocation", f"{det['checkpoint_dir']}/{run_id}")
+        .trigger(processingTime=f"{det['trigger_seconds']} seconds")
+        .start()
+    )
+    try:
+        query.awaitTermination()
+    finally:
+        sink.close()
+
+
+def main() -> None:
+    from common.config import load_config
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    p = argparse.ArgumentParser()
+    p.add_argument("--run-id", default="live", help='"live" or a backtest run name')
+    p.add_argument("--starting-offsets", default="latest", help="latest | earliest (use for replays)")
+    args = p.parse_args()
+    run(load_config(), run_id=args.run_id, starting_offsets=args.starting_offsets)
+
+
+if __name__ == "__main__":
+    main()

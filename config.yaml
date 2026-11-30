@@ -45,6 +45,11 @@ detection:
   min_unique_users: 3
   min_score: 4.0
   min_std: 1.0
+  watermark_minutes: 10           # events later than this are dropped from windows
+  trigger_seconds: 30
+  shuffle_partitions: 4           # small data; Spark's default of 200 is wasteful locally
+  baselines_path: data/baselines  # Parquet from batch/; missing -> default baseline for all
+  checkpoint_dir: data/checkpoints
   default_baseline:               # for topics with no history
     mean_count: 0.5
     std_count: 1.0
