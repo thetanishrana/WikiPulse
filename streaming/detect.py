@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import signal
 import sys
 from pathlib import Path
 from typing import Any
@@ -181,8 +182,21 @@ def run(
         .trigger(processingTime=f"{det['trigger_seconds']} seconds")
         .start()
     )
+    # As PID 1 in Docker, Python ignores SIGTERM unless told otherwise. The handler only sets a
+    # flag; the main thread stops the query itself (calling Spark from a handler would reuse the
+    # py4j connection that awaitTermination is blocked on).
+    stopping = False
+
+    def _request_stop(*_: object) -> None:
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, _request_stop)
     try:
-        query.awaitTermination()
+        while query.isActive and not stopping:
+            query.awaitTermination(1)  # returns after 1 s, so the flag is checked regularly
+        log.info("stopping query")
+        query.stop()
     finally:
         sink.close()
 

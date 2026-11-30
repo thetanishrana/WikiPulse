@@ -16,6 +16,8 @@ def load_config(path: Path | str = DEFAULT_CONFIG_PATH) -> dict[str, Any]:
     # Inside Docker the services reach Kafka by its compose hostname, not localhost.
     if bootstrap := os.environ.get("WIKIPULSE_KAFKA_BOOTSTRAP"):
         cfg["kafka"]["bootstrap_servers"] = bootstrap
+    if mongo_uri := os.environ.get("WIKIPULSE_MONGO_URI"):
+        cfg["mongo"]["uri"] = mongo_uri
     return cfg
 
 
