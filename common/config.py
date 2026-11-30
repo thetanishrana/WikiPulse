@@ -12,7 +12,11 @@ DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.yaml"
 
 def load_config(path: Path | str = DEFAULT_CONFIG_PATH) -> dict[str, Any]:
     with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        cfg = yaml.safe_load(f)
+    # Inside Docker the services reach Kafka by its compose hostname, not localhost.
+    if bootstrap := os.environ.get("WIKIPULSE_KAFKA_BOOTSTRAP"):
+        cfg["kafka"]["bootstrap_servers"] = bootstrap
+    return cfg
 
 
 def _require_env(name: str) -> str:
