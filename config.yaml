@@ -1,0 +1,44 @@
+# All tunable settings live here (see CLAUDE.md rule 5). Secrets come from .env.
+sources:
+  wikipedia:
+    stream_url: https://stream.wikimedia.org/v2/stream/recentchange
+    languages: [en, es, de, fr]   # English plus 2-4 others; tune later
+    namespaces: [0]
+    types: [edit, new]
+
+user_agent:
+  template: "WikiPulse/0.1 (NYU CS-GY 6513 student project; {contact})"
+  contact_env: WIKIPULSE_CONTACT_EMAIL
+
+collector:
+  state_file: data/state/wikipedia_last_event_id.txt   # resume point across restarts
+  connect_timeout_seconds: 10
+  read_timeout_seconds: 60
+  min_backoff_seconds: 1
+  max_backoff_seconds: 60
+  state_every: 500                # save resume ID every N events
+
+privacy:
+  salt_env: WIKIPULSE_SALT        # SHA-256 salt for hashing usernames
+
+kafka:
+  bootstrap_servers: localhost:9092
+  topics:
+    raw_wikipedia: raw.wikipedia
+    events: events.text
+    alerts: alerts
+
+mongo:
+  uri: mongodb://localhost:27017
+  database: wikipulse
+  alerts_collection: alerts
+
+detection:
+  window_minutes: 15
+  slide_minutes: 5
+  min_unique_users: 3
+  min_score: 4.0
+  min_std: 1.0
+  default_baseline:               # for topics with no history
+    mean_count: 0.5
+    std_count: 1.0
