@@ -46,7 +46,7 @@ class AlertSink:
     def __init__(self, cfg: dict[str, Any], run_id: str) -> None:
         from pymongo import MongoClient
 
-        from ingest.wikipedia import KafkaSink
+        from common.kafka import KafkaSink
 
         self.run_id = run_id
         self.topic = cfg["kafka"]["topics"]["alerts"]

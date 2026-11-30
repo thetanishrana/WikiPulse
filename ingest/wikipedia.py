@@ -15,11 +15,12 @@ import time
 from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 import requests
 
 from common.config import get_salt, get_user_agent, load_config
+from common.kafka import KafkaSink, Sink
 from common.schema import TextEvent, hash_user
 
 log = logging.getLogger("ingest.wikipedia")
@@ -85,24 +86,6 @@ def parse_sse(lines: Iterable[str]) -> Iterator[tuple[str | None, str]]:
 
 
 # ------------------------------------------------------------------- handling
-
-
-class Sink(Protocol):
-    def send(self, topic: str, key: str | None, value: str) -> None: ...
-
-
-class KafkaSink:
-    def __init__(self, bootstrap_servers: str) -> None:
-        from confluent_kafka import Producer
-
-        self._producer = Producer({"bootstrap.servers": bootstrap_servers, "linger.ms": 50})
-
-    def send(self, topic: str, key: str | None, value: str) -> None:
-        self._producer.produce(topic, key=key, value=value.encode("utf-8"))
-        self._producer.poll(0)
-
-    def flush(self) -> None:
-        self._producer.flush(10)
 
 
 def handle_message(data: str, *, sink: Sink, salt: str, cfg: dict[str, Any]) -> bool:

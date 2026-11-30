@@ -143,7 +143,9 @@ def build_spark(cfg: dict[str, Any], *, with_kafka: bool = True) -> SparkSession
     return builder.getOrCreate()
 
 
-def run(cfg: dict[str, Any], *, run_id: str, starting_offsets: str) -> None:
+def run(
+    cfg: dict[str, Any], *, run_id: str, starting_offsets: str, events_topic: str | None = None
+) -> None:
     from streaming.sinks import AlertSink
 
     det = cfg["detection"]
@@ -155,7 +157,7 @@ def run(cfg: dict[str, Any], *, run_id: str, starting_offsets: str) -> None:
     raw = (
         spark.readStream.format("kafka")
         .option("kafka.bootstrap.servers", cfg["kafka"]["bootstrap_servers"])
-        .option("subscribe", cfg["kafka"]["topics"]["events"])
+        .option("subscribe", events_topic or cfg["kafka"]["topics"]["events"])
         .option("startingOffsets", starting_offsets)
         .option("failOnDataLoss", "false")
         .load()
@@ -192,8 +194,14 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--run-id", default="live", help='"live" or a backtest run name')
     p.add_argument("--starting-offsets", default="latest", help="latest | earliest (use for replays)")
+    p.add_argument("--events-topic", help="override the input topic (e.g. a separate replay topic)")
     args = p.parse_args()
-    run(load_config(), run_id=args.run_id, starting_offsets=args.starting_offsets)
+    run(
+        load_config(),
+        run_id=args.run_id,
+        starting_offsets=args.starting_offsets,
+        events_topic=args.events_topic,
+    )
 
 
 if __name__ == "__main__":

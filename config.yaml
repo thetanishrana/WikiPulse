@@ -32,6 +32,7 @@ kafka:
   topics:
     raw_wikipedia: raw.wikipedia
     events: events.text
+    replay: events.replay          # backtests/demos replay here, not into the live topic
     alerts: alerts
 
 mongo:
@@ -53,3 +54,6 @@ detection:
   default_baseline:               # for topics with no history
     mean_count: 0.5
     std_count: 1.0
+
+replay:
+  input_dir: data/events          # Parquet `events/` table: live archive or converted history
