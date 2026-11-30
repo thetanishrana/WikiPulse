@@ -1,4 +1,4 @@
-# All tunable settings live here (see CLAUDE.md rule 5). Secrets come from .env.
+# All tunable settings live here, not in code. Secrets come from .env.
 sources:
   wikipedia:
     stream_url: https://stream.wikimedia.org/v2/stream/recentchange

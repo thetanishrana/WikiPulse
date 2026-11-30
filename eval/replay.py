@@ -1,6 +1,6 @@
 """Replayer: Parquet `events/` table -> Kafka, in event-time order.
 
-Feeds recorded or converted history through the SAME streaming job as live data (CLAUDE.md).
+Feeds recorded or converted history through the SAME streaming job as live data.
 Events are emitted sorted by `event_time` (the job's watermark assumes roughly ordered input),
 deduplicated by `event_id`, and paced by --speed:
   --speed 0   as fast as possible (default; use for backtests)

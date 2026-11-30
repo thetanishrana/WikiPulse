@@ -1,12 +1,12 @@
 # Kafka (KRaft, single node) + MongoDB for local dev and the demo.
-# Host access: Kafka localhost:9092, MongoDB localhost:27017.
+# Host access: Kafka localhost:9092, MongoDB localhost:27017 (loopback only; neither has auth).
 # Topic names and DB name mirror config.yaml; keep them in sync.
 services:
   kafka:
     image: apache/kafka:3.9.0
     container_name: wikipulse-kafka
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -50,7 +50,7 @@ services:
     image: mongo:7.0.14
     container_name: wikipulse-mongo
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo-data:/data/db
     healthcheck:

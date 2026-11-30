@@ -11,7 +11,7 @@ Pipeline (docs/PLAN.md "Detection, version 1"):
 
 Live and backtest runs use this same job; only --run-id and --starting-offsets differ.
 
-Run: python -m streaming.detect --run-id live   (needs JDK 17 or 21; see CLAUDE.md)
+Run: python -m streaming.detect --run-id live   (needs JDK 17 or 21; see README.md)
 """
 from __future__ import annotations
 
