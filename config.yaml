@@ -57,3 +57,7 @@ detection:
 
 replay:
   input_dir: data/events          # Parquet `events/` table: live archive or converted history
+
+baselines:
+  input_dir: data/events          # Parquet `events/` table to learn normal activity from
+  min_events: 5                   # topics with fewer events in the period keep the default baseline
