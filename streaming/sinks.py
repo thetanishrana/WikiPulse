@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections import defaultdict
+from collections.abc import Callable
 from typing import Any
 
 log = logging.getLogger("streaming.sinks")
@@ -74,18 +76,50 @@ def _make_wikidata_client(cfg: dict[str, Any], db: Any) -> Any | None:
         return None
 
 
+ENRICHED_FIELDS = ("topic_id", "country")
+
+
 class AlertSink:
-    def __init__(self, cfg: dict[str, Any], run_id: str, *, enrich: bool = True) -> None:
+    """Writes alerts to MongoDB and Kafka, then (best effort) fills in Wikidata fields.
+
+    Phase 1 always runs first and never touches topic_id/country on existing documents, so a
+    re-emitted window cannot wipe values enriched earlier. Phase 2 (Wikidata) may be slow or fail;
+    after a failure it is skipped for `wikidata.cooldown_seconds` so an outage cannot stall batches.
+    """
+
+    def __init__(
+        self,
+        run_id: str,
+        *,
+        alerts_topic: str,
+        coll: Any,
+        kafka: Any,
+        wikidata: Any | None = None,
+        cooldown_seconds: float = 60.0,
+        now: Callable[[], float] = time.monotonic,
+        closer: Callable[[], None] = lambda: None,
+    ) -> None:
+        self.run_id, self.topic, self.coll, self.kafka = run_id, alerts_topic, coll, kafka
+        self.wikidata, self.cooldown, self.now, self._close = wikidata, cooldown_seconds, now, closer
+        self._skip_until = 0.0
+
+    @classmethod
+    def from_config(cls, cfg: dict[str, Any], run_id: str, *, enrich: bool = True) -> AlertSink:
         from pymongo import MongoClient
 
         from common.kafka import KafkaSink
 
-        self.run_id = run_id
-        self.topic = cfg["kafka"]["topics"]["alerts"]
-        self.kafka = KafkaSink(cfg["kafka"]["bootstrap_servers"])
-        self.client = MongoClient(cfg["mongo"]["uri"])
-        self.coll = self.client[cfg["mongo"]["database"]][cfg["mongo"]["alerts_collection"]]
-        self.wikidata = _make_wikidata_client(cfg, self.client[cfg["mongo"]["database"]]) if enrich else None
+        client = MongoClient(cfg["mongo"]["uri"])
+        db = client[cfg["mongo"]["database"]]
+        return cls(
+            run_id,
+            alerts_topic=cfg["kafka"]["topics"]["alerts"],
+            coll=db[cfg["mongo"]["alerts_collection"]],
+            kafka=KafkaSink(cfg["kafka"]["bootstrap_servers"]),
+            wikidata=_make_wikidata_client(cfg, db) if enrich else None,
+            cooldown_seconds=float(cfg["wikidata"]["cooldown_seconds"]),
+            closer=client.close,
+        )
 
     def _earliest_known(self, rows: list[dict[str, Any]]) -> dict[tuple[str, str, str], str]:
         out: dict[tuple[str, str, str], str] = {}
@@ -102,21 +136,51 @@ class AlertSink:
     def write(self, rows: list[dict[str, Any]]) -> None:
         if not rows:
             return
+        docs = make_alert_docs(rows, self.run_id, self._earliest_known(rows))
+        self._store(docs)
+        self._enrich(docs)
+
+    def _store(self, docs: list[dict[str, Any]]) -> None:
         from pymongo import UpdateOne
 
-        docs = make_alert_docs(rows, self.run_id, self._earliest_known(rows))
-        if self.wikidata is not None:
-            try:
-                enrich_docs(docs, self.wikidata)
-            except (OSError, RuntimeError, ValueError, KeyError) as exc:  # network, API or parse trouble
-                log.warning("Wikidata enrichment skipped for this batch: %s", exc)
         self.coll.bulk_write(
-            [UpdateOne({"run_id": d["run_id"], "alert_id": d["alert_id"]}, {"$set": d}, upsert=True)
-             for d in docs]
+            [
+                UpdateOne(
+                    {"run_id": d["run_id"], "alert_id": d["alert_id"]},
+                    {
+                        "$set": {k: v for k, v in d.items() if k not in ENRICHED_FIELDS},
+                        "$setOnInsert": {k: d[k] for k in ENRICHED_FIELDS},
+                    },
+                    upsert=True,
+                )
+                for d in docs
+            ]
         )
         for d in docs:
             self.kafka.send(self.topic, f"{d['source']}|{d['lang']}|{d['topic']}", json.dumps(d))
         self.kafka.flush()
 
+    def _enrich(self, docs: list[dict[str, Any]]) -> None:
+        from pymongo import UpdateOne
+        from pymongo.errors import PyMongoError
+
+        if self.wikidata is None or self.now() < self._skip_until:
+            return
+        try:
+            enrich_docs(docs, self.wikidata)
+            ops = [
+                UpdateOne(
+                    {"run_id": d["run_id"], "alert_id": d["alert_id"]},
+                    {"$set": {k: d[k] for k in ENRICHED_FIELDS}},
+                )
+                for d in docs
+                if any(d[k] is not None for k in ENRICHED_FIELDS)
+            ]
+            if ops:
+                self.coll.bulk_write(ops)
+        except (OSError, RuntimeError, ValueError, KeyError, PyMongoError) as exc:
+            self._skip_until = self.now() + self.cooldown
+            log.warning("Wikidata enrichment failed (%s); skipping it for %.0fs", exc, self.cooldown)
+
     def close(self) -> None:
-        self.client.close()
+        self._close()

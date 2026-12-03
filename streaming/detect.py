@@ -145,7 +145,7 @@ def run(
     spark = build_spark(cfg, "wikipulse-detect", with_kafka=True)
     spark.sparkContext.setLogLevel("WARN")
     baselines = load_baselines(spark, cfg, baselines_path)
-    sink = AlertSink(cfg, run_id, enrich=enrich)
+    sink = AlertSink.from_config(cfg, run_id, enrich=enrich)
 
     raw = (
         spark.readStream.format("kafka")

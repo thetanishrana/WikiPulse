@@ -132,6 +132,8 @@ class WikidataClient:
                 misses.append(t)
         size = int(self.cfg["batch_size"])
         for i in range(0, len(misses), size):
+            if i:
+                self.sleep(float(self.cfg["batch_delay_seconds"]))  # be polite between batches
             chunk = misses[i : i + size]
             found = self._fetch(lang, chunk)
             stamp = self.now().isoformat()

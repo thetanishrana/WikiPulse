@@ -23,12 +23,14 @@ archiver:
   output_dir: data/events         # Parquet `events/` table (local); GCS/HDFS path on Dataproc
   batch_size: 20000
   batch_seconds: 300              # larger = fewer small files
+  compact_after_hours: 6          # merge a day's small files this long after the day ends
+  compact_every_seconds: 3600     # how often the archiver checks
 
 privacy:
   salt_env: WIKIPULSE_SALT        # SHA-256 salt for hashing usernames
 
 kafka:
-  bootstrap_servers: localhost:9092
+  bootstrap_servers: 127.0.0.1:9092
   topics:
     raw_wikipedia: raw.wikipedia
     events: events.text
@@ -36,7 +38,7 @@ kafka:
     alerts: alerts
 
 mongo:
-  uri: mongodb://localhost:27017
+  uri: mongodb://127.0.0.1:27017
   database: wikipulse
   alerts_collection: alerts
 
@@ -119,6 +121,8 @@ wikidata:
   max_age_days: 30                # re-check found items after this long
   negative_max_age_days: 1        # re-check pages with no Wikidata item sooner
   batch_size: 50                  # titles per request
+  batch_delay_seconds: 1.0        # pause between batches
   timeout_seconds: 15
   max_retries: 3
+  cooldown_seconds: 60            # after a failed lookup, skip enrichment this long so alerts keep flowing
   country_properties: [P17, P27, P495]   # country, citizenship, country of origin; first found wins

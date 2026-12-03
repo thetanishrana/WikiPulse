@@ -104,9 +104,11 @@ def test_titles_are_looked_up_in_batches():
     cfg = json.loads(json.dumps(CFG))
     cfg["wikidata"]["batch_size"] = 2
     session = _client(cfg=cfg).session
-    c = _client(session=session, cfg=cfg)
+    pauses = []
+    c = WikidataClient(cfg, "ua", session=session, sleep=pauses.append)
     c.lookup_many("en", TITLES)                              # 5 titles -> 3 Wikipedia requests
     assert session.count("wikipedia.org") == 3
+    assert pauses == [cfg["wikidata"]["batch_delay_seconds"]] * 2   # a pause between batches only
 
 
 def test_api_failure_raises_and_caches_nothing():
