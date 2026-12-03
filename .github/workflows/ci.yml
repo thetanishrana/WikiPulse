@@ -26,14 +26,21 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: requirements*.txt
+          cache-dependency-path: requirements*.lock
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"   # Spark needs JDK 17 or 21
 
-      - run: pip install -r requirements-dev.txt
+      - name: Install pinned dependencies
+        run: pip install --require-hashes -r requirements-dev.lock
+
+      - name: Lock files are up to date
+        run: |
+          pip install uv==0.12.23
+          ./scripts/lock.sh
+          git diff --exit-code -- '*.lock'
 
       - name: Lint
         run: ruff check .
