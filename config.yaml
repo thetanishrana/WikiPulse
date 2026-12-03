@@ -61,3 +61,52 @@ replay:
 baselines:
   input_dir: data/events          # Parquet `events/` table to learn normal activity from
   min_events: 5                   # topics with fewer events in the period keep the default baseline
+
+portal:
+  api_url: https://en.wikipedia.org/w/api.php
+  title_template: "Portal:Current events/{year} {month} {day}"
+  lang: en
+  output_dir: data/ground_truth
+  batch_size: 10                  # pages per API request
+  request_delay_seconds: 1.0      # polite pause between requests
+  max_retries: 4
+  maxlag_seconds: 5               # MediaWiki etiquette: back off when the servers are lagging
+  # Links that are not events are dropped (see docs/TASKS.md T1).
+  excluded_namespaces: [file, image, category, wikipedia, wp, help, portal, template, special, talk,
+    user, draft, module, mediawiki, wikt, wiktionary, commons, c, wikinews, n, wikidata, d, mw]
+  excluded_title_patterns:        # dates, years, decades, centuries
+    - '^(January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}$'
+    - '^\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December)$'
+    - '^(January|February|March|April|May|June|July|August|September|October|November|December) \d{4}$'
+    - '^\d{4}s?$'
+    - '^\d{1,2}(st|nd|rd|th) century$'
+  excluded_titles: [              # countries, which appear as context far more than as events
+    "Afghanistan", "Albania", "Algeria", "Andorra", "Angola", "Antigua and Barbuda", "Argentina",
+    "Armenia", "Australia", "Austria", "Azerbaijan", "Bahrain", "Bangladesh", "Barbados",
+    "Belarus", "Belgium", "Belize", "Benin", "Bhutan", "Bolivia", "Bosnia and Herzegovina",
+    "Botswana", "Brazil", "Brunei", "Bulgaria", "Burkina Faso", "Burundi", "Cambodia", "Cameroon",
+    "Canada", "Cape Verde", "Central African Republic", "Chad", "Chile", "China", "Colombia",
+    "Comoros", "Costa Rica", "Croatia", "Cuba", "Cyprus", "Czech Republic", "Czechia",
+    "Democratic Republic of the Congo", "Denmark", "Djibouti", "Dominica", "Dominican Republic",
+    "East Timor", "Ecuador", "Egypt", "El Salvador", "Equatorial Guinea", "Eritrea", "Estonia",
+    "Eswatini", "Ethiopia", "Fiji", "Finland", "France", "Gabon", "Georgia (country)", "Germany",
+    "Ghana", "Greece", "Grenada", "Guatemala", "Guinea", "Guinea-Bissau", "Guyana", "Haiti",
+    "Honduras", "Hungary", "Iceland", "India", "Indonesia", "Iran", "Iraq", "Ireland", "Israel",
+    "Italy", "Ivory Coast", "Jamaica", "Japan", "Jordan", "Kazakhstan", "Kenya", "Kiribati",
+    "Kosovo", "Kuwait", "Kyrgyzstan", "Laos", "Latvia", "Lebanon", "Lesotho", "Liberia", "Libya",
+    "Liechtenstein", "Lithuania", "Luxembourg", "Madagascar", "Malawi", "Malaysia", "Maldives",
+    "Mali", "Malta", "Marshall Islands", "Mauritania", "Mauritius", "Mexico", "Micronesia",
+    "Moldova", "Monaco", "Mongolia", "Montenegro", "Morocco", "Mozambique", "Myanmar", "Namibia",
+    "Nauru", "Nepal", "Netherlands", "New Zealand", "Nicaragua", "Niger", "Nigeria", "North Korea",
+    "North Macedonia", "Norway", "Oman", "Pakistan", "Palau", "Panama", "Papua New Guinea",
+    "Paraguay", "Peru", "Philippines", "Poland", "Portugal", "Qatar", "Republic of the Congo",
+    "Romania", "Russia", "Rwanda", "Saint Kitts and Nevis", "Saint Lucia",
+    "Saint Vincent and the Grenadines", "Samoa", "San Marino", "Saudi Arabia", "Senegal", "Serbia",
+    "Seychelles", "Sierra Leone", "Singapore", "Slovakia", "Slovenia", "Solomon Islands",
+    "Somalia", "South Africa", "South Korea", "South Sudan", "Spain", "Sri Lanka",
+    "State of Palestine", "Sudan", "Suriname", "Sweden", "Switzerland", "Syria",
+    "São Tomé and Príncipe", "Taiwan", "Tajikistan", "Tanzania", "Thailand", "The Bahamas",
+    "The Gambia", "Togo", "Tonga", "Trinidad and Tobago", "Tunisia", "Turkey", "Turkmenistan",
+    "Tuvalu", "Uganda", "Ukraine", "United Arab Emirates", "United Kingdom", "United States",
+    "Uruguay", "Uzbekistan", "Vanuatu", "Vatican City", "Venezuela", "Vietnam", "Yemen", "Zambia",
+    "Zimbabwe"]
