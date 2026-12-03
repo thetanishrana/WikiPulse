@@ -93,9 +93,25 @@ def run(cfg: dict[str, Any]) -> None:
         batch = []
         last_flush = time.monotonic()
 
+    def compact() -> None:
+        from ingest.compact import compact_old_days
+
+        try:
+            parts, files = compact_old_days(arc["output_dir"], grace_hours=arc["compact_after_hours"])
+        except (OSError, pa.ArrowException) as exc:  # never let housekeeping stop the archiver
+            log.warning("compaction failed: %s", exc)
+            return
+        if parts:
+            log.info("compacted %d partitions, removed %d small files", parts, files)
+
     signal.signal(signal.SIGTERM, signal.default_int_handler)
+    compact()
+    next_compact = time.monotonic() + arc["compact_every_seconds"]
     try:
         while True:
+            if time.monotonic() >= next_compact:
+                compact()
+                next_compact = time.monotonic() + arc["compact_every_seconds"]
             msg = consumer.poll(1.0)
             if msg is not None:
                 if msg.error():
