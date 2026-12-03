@@ -137,6 +137,7 @@ def run(
     starting_offsets: str,
     events_topic: str | None = None,
     baselines_path: str | None = None,
+    enrich: bool = True,
 ) -> None:
     from streaming.sinks import AlertSink
 
@@ -144,7 +145,7 @@ def run(
     spark = build_spark(cfg, "wikipulse-detect", with_kafka=True)
     spark.sparkContext.setLogLevel("WARN")
     baselines = load_baselines(spark, cfg, baselines_path)
-    sink = AlertSink(cfg, run_id)
+    sink = AlertSink(cfg, run_id, enrich=enrich)
 
     raw = (
         spark.readStream.format("kafka")
@@ -201,6 +202,7 @@ def main() -> None:
     p.add_argument("--starting-offsets", default="latest", help="latest | earliest (use for replays)")
     p.add_argument("--events-topic", help="override the input topic (e.g. a separate replay topic)")
     p.add_argument("--baselines-path", help='baselines Parquet dir, or "none" for the default baseline')
+    p.add_argument("--no-wikidata", action="store_true", help="skip the Wikidata lookup (use for fast replays)")
     args = p.parse_args()
     run(
         load_config(),
@@ -208,6 +210,7 @@ def main() -> None:
         starting_offsets=args.starting_offsets,
         events_topic=args.events_topic,
         baselines_path=args.baselines_path,
+        enrich=not args.no_wikidata,
     )
 
 

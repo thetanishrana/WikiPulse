@@ -2,7 +2,11 @@
 from __future__ import annotations
 
 import json
+import logging
+from collections import defaultdict
 from typing import Any
+
+log = logging.getLogger("streaming.sinks")
 
 
 def make_alert_docs(
@@ -42,8 +46,36 @@ def make_alert_docs(
     return docs
 
 
+def enrich_docs(docs: list[dict[str, Any]], client: Any) -> None:
+    """Fill topic_id and country in place from Wikidata (cached). Values already set are kept."""
+    by_lang: dict[str, list[str]] = defaultdict(list)
+    for d in docs:
+        if d["topic_id"] is None or d["country"] is None:
+            by_lang[d["lang"]].append(d["topic"])
+    for lang, titles in by_lang.items():
+        info = client.lookup_many(lang, titles)
+        for d in docs:
+            if d["lang"] == lang and d["topic"] in info:
+                d["topic_id"] = d["topic_id"] or info[d["topic"]].topic_id
+                d["country"] = d["country"] or info[d["topic"]].country
+
+
+def _make_wikidata_client(cfg: dict[str, Any], db: Any) -> Any | None:
+    """A cached Wikidata client, or None if disabled or unusable (alerts must never depend on it)."""
+    if not cfg["wikidata"]["enabled"]:
+        return None
+    try:
+        from common.config import get_user_agent
+        from common.wikidata import MongoCache, WikidataClient
+
+        return WikidataClient(cfg, get_user_agent(cfg), cache=MongoCache(db[cfg["wikidata"]["cache_collection"]]))
+    except RuntimeError as exc:  # e.g. no contact email in the environment
+        log.warning("Wikidata enrichment disabled: %s", exc)
+        return None
+
+
 class AlertSink:
-    def __init__(self, cfg: dict[str, Any], run_id: str) -> None:
+    def __init__(self, cfg: dict[str, Any], run_id: str, *, enrich: bool = True) -> None:
         from pymongo import MongoClient
 
         from common.kafka import KafkaSink
@@ -53,6 +85,7 @@ class AlertSink:
         self.kafka = KafkaSink(cfg["kafka"]["bootstrap_servers"])
         self.client = MongoClient(cfg["mongo"]["uri"])
         self.coll = self.client[cfg["mongo"]["database"]][cfg["mongo"]["alerts_collection"]]
+        self.wikidata = _make_wikidata_client(cfg, self.client[cfg["mongo"]["database"]]) if enrich else None
 
     def _earliest_known(self, rows: list[dict[str, Any]]) -> dict[tuple[str, str, str], str]:
         out: dict[tuple[str, str, str], str] = {}
@@ -72,6 +105,11 @@ class AlertSink:
         from pymongo import UpdateOne
 
         docs = make_alert_docs(rows, self.run_id, self._earliest_known(rows))
+        if self.wikidata is not None:
+            try:
+                enrich_docs(docs, self.wikidata)
+            except (OSError, RuntimeError, ValueError, KeyError) as exc:  # network, API or parse trouble
+                log.warning("Wikidata enrichment skipped for this batch: %s", exc)
         self.coll.bulk_write(
             [UpdateOne({"run_id": d["run_id"], "alert_id": d["alert_id"]}, {"$set": d}, upsert=True)
              for d in docs]

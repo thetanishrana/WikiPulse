@@ -112,6 +112,7 @@ services:
     environment:
       WIKIPULSE_KAFKA_BOOTSTRAP: kafka:19092
       WIKIPULSE_MONGO_URI: mongodb://mongo:27017
+      WIKIPULSE_CONTACT_EMAIL: ${WIKIPULSE_CONTACT_EMAIL:-}   # for the Wikidata User-Agent; from .env
     depends_on:
       kafka-init:
         condition: service_completed_successfully

@@ -110,3 +110,15 @@ portal:
     "Tuvalu", "Uganda", "Ukraine", "United Arab Emirates", "United Kingdom", "United States",
     "Uruguay", "Uzbekistan", "Vanuatu", "Vatican City", "Venezuela", "Vietnam", "Yemen", "Zambia",
     "Zimbabwe"]
+
+wikidata:
+  enabled: true                   # fill topic_id and country on alerts (best effort; never blocks alerts)
+  wikipedia_api_url: "https://{lang}.wikipedia.org/w/api.php"
+  sparql_url: https://query.wikidata.org/sparql
+  cache_collection: wikidata_cache
+  max_age_days: 30                # re-check found items after this long
+  negative_max_age_days: 1        # re-check pages with no Wikidata item sooner
+  batch_size: 50                  # titles per request
+  timeout_seconds: 15
+  max_retries: 3
+  country_properties: [P17, P27, P495]   # country, citizenship, country of origin; first found wins

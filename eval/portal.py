@@ -25,6 +25,8 @@ from typing import Any
 
 import requests
 
+from common.http import get_json
+
 log = logging.getLogger("eval.portal")
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
@@ -81,7 +83,8 @@ def fetch_wikitext(
             "titles": "|".join(chunk), "format": "json", "formatversion": "2",
             "maxlag": str(pc["maxlag_seconds"]),
         }
-        data = _get_with_retries(session, pc, params, user_agent, sleep)
+        data = get_json(session, pc["api_url"], params, user_agent,
+                        max_retries=int(pc["max_retries"]), sleep=sleep)
         pages = extract_pages(data)
         for title in chunk:
             result[titles[title]] = pages.get(title)
@@ -89,25 +92,6 @@ def fetch_wikitext(
             sleep(float(pc["request_delay_seconds"]))
     return result
 
-
-def _get_with_retries(session: Any, pc: dict[str, Any], params: dict[str, str], ua: str,
-                      sleep: Callable[[float], None]) -> dict[str, Any]:
-    for attempt in range(int(pc["max_retries"]) + 1):
-        resp = session.get(pc["api_url"], params=params, headers={"User-Agent": ua}, timeout=30)
-        retryable = resp.status_code in (429, 500, 502, 503, 504)
-        body: dict[str, Any] = {}
-        if not retryable:
-            resp.raise_for_status()
-            body = resp.json()
-            retryable = body.get("error", {}).get("code") == "maxlag"  # servers are busy
-        if not retryable:
-            if "error" in body:
-                raise RuntimeError(f"MediaWiki API error: {body['error']}")
-            return body
-        wait = float(resp.headers.get("Retry-After", 2**attempt))
-        log.warning("API busy (attempt %d); waiting %.0fs", attempt + 1, wait)
-        sleep(wait)
-    raise RuntimeError("MediaWiki API still busy after retries")
 
 
 # ------------------------------------------------------------------- parsing
