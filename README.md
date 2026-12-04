@@ -56,9 +56,12 @@ python -m eval.portal --start 2026-11-01 --end 2026-11-30            # Current E
 python -m batch.baselines --end 2026-12-01                           # normal activity per topic -> data/baselines
 python -m streaming.enrich_alerts --run-id live                      # fill country/topic_id on stored alerts
 python -m ingest.compact                                             # merge small Parquet files (the archiver does this hourly)
+python -m common.snapshot export snapshots/wikipulse.tar.gz          # share data: events, ground truth, baselines, alerts
+python -m common.snapshot import snapshots/wikipulse.tar.gz          # load a teammate's snapshot (needs MongoDB up)
+scripts/refresh_baselines.sh                                         # rebuild baselines from complete days and restart the detector
 ```
 
-Restart the detector after regenerating baselines, since it reads them at startup.
+The detector reads baselines at startup, so restart it after regenerating them (the refresh script does).
 
 ## Develop
 
