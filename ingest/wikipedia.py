@@ -141,6 +141,7 @@ def run(cfg: dict[str, Any], sink: Sink, *, salt: str, user_agent: str) -> None:
         headers = {"User-Agent": user_agent, "Accept": "text/event-stream"}
         if last_id:
             headers["Last-Event-ID"] = last_id
+        got_any = False
         try:
             with requests.get(
                 cfg["sources"]["wikipedia"]["stream_url"],
@@ -150,7 +151,6 @@ def run(cfg: dict[str, Any], sink: Sink, *, salt: str, user_agent: str) -> None:
             ) as resp:
                 resp.raise_for_status()
                 log.info("connected")
-                got_any = False
                 lines = (ln for ln in resp.iter_lines(decode_unicode=True) if ln is not None)
                 for event_id, data in parse_sse(lines):
                     got_any = True
@@ -171,7 +171,10 @@ def run(cfg: dict[str, Any], sink: Sink, *, salt: str, user_agent: str) -> None:
                 time.sleep(backoff)
                 backoff = min(backoff * 2, col["max_backoff_seconds"])
         except (requests.RequestException, OSError) as exc:
-            log.warning("connection problem (%s); retrying in %ss", exc, backoff)
+            if got_any:  # the server drops long-lived streams all the time; resuming is routine
+                log.info("stream dropped (%s); resuming from the last event ID in %ss", exc, backoff)
+            else:
+                log.warning("cannot read the stream (%s); retrying in %ss", exc, backoff)
             time.sleep(backoff)
             backoff = min(backoff * 2, col["max_backoff_seconds"])
         finally:

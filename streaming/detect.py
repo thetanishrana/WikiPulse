@@ -17,9 +17,7 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 import signal
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -27,9 +25,9 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
-log = logging.getLogger("streaming.detect")
+from common.spark import build_spark
 
-KAFKA_PACKAGE = "org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0"
+log = logging.getLogger("streaming.detect")
 
 EVENT_SCHEMA = T.StructType(
     [
@@ -120,40 +118,34 @@ def score_alerts(
     )
 
 
-def load_baselines(spark: SparkSession, cfg: dict[str, Any]) -> DataFrame | None:
+def load_baselines(
+    spark: SparkSession, cfg: dict[str, Any], path: str | None = None
+) -> DataFrame | None:
     """Baselines for the configured window length, or None if the table doesn't exist yet."""
     det = cfg["detection"]
-    path = det["baselines_path"]
-    if not Path(path).exists():
+    path = path or det["baselines_path"]
+    if path == "none" or not Path(path).exists():
         log.warning("no baselines at %s; using the global default baseline", path)
         return None
     return spark.read.parquet(path).where(F.col("window_minutes") == det["window_minutes"])
 
 
-def build_spark(cfg: dict[str, Any], *, with_kafka: bool = True) -> SparkSession:
-    os.environ.setdefault("PYSPARK_PYTHON", sys.executable)  # workers = driver's interpreter
-    builder = (
-        SparkSession.builder.appName("wikipulse-detect")
-        .config("spark.sql.session.timeZone", "UTC")
-        .config("spark.sql.shuffle.partitions", cfg["detection"]["shuffle_partitions"])
-    )
-    if master := os.environ.get("SPARK_MASTER"):  # default: local[*] when run with python
-        builder = builder.master(master)
-    if with_kafka:
-        builder = builder.config("spark.jars.packages", KAFKA_PACKAGE)
-    return builder.getOrCreate()
-
-
 def run(
-    cfg: dict[str, Any], *, run_id: str, starting_offsets: str, events_topic: str | None = None
+    cfg: dict[str, Any],
+    *,
+    run_id: str,
+    starting_offsets: str,
+    events_topic: str | None = None,
+    baselines_path: str | None = None,
+    enrich: bool = True,
 ) -> None:
     from streaming.sinks import AlertSink
 
     det = cfg["detection"]
-    spark = build_spark(cfg)
+    spark = build_spark(cfg, "wikipulse-detect", with_kafka=True)
     spark.sparkContext.setLogLevel("WARN")
-    baselines = load_baselines(spark, cfg)
-    sink = AlertSink(cfg, run_id)
+    baselines = load_baselines(spark, cfg, baselines_path)
+    sink = AlertSink.from_config(cfg, run_id, enrich=enrich)
 
     raw = (
         spark.readStream.format("kafka")
@@ -209,12 +201,16 @@ def main() -> None:
     p.add_argument("--run-id", default="live", help='"live" or a backtest run name')
     p.add_argument("--starting-offsets", default="latest", help="latest | earliest (use for replays)")
     p.add_argument("--events-topic", help="override the input topic (e.g. a separate replay topic)")
+    p.add_argument("--baselines-path", help='baselines Parquet dir, or "none" for the default baseline')
+    p.add_argument("--no-wikidata", action="store_true", help="skip the Wikidata lookup (use for fast replays)")
     args = p.parse_args()
     run(
         load_config(),
         run_id=args.run_id,
         starting_offsets=args.starting_offsets,
         events_topic=args.events_topic,
+        baselines_path=args.baselines_path,
+        enrich=not args.no_wikidata,
     )
 
 

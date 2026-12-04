@@ -14,12 +14,12 @@ Read first: [`docs/PLAN.md`](docs/PLAN.md) (scope and phases), [`docs/CONTRACTS.
 
 | Directory | What it does |
 |---|---|
-| `ingest/` | Collectors: Wikipedia stream -> Kafka (`wikipedia.py`), Kafka -> Parquet archive (`archiver.py`) |
-| `streaming/` | Spark job: windowed counts, spike scores, alerts to Kafka and MongoDB |
-| `batch/` | History dumps -> Parquet, baselines (not built yet) |
-| `eval/` | Replayer for backtests (`replay.py`); portal parser and metrics (not built yet) |
+| `ingest/` | Wikipedia stream -> Kafka (`wikipedia.py`), Kafka -> Parquet archive (`archiver.py`), daily file compaction (`compact.py`) |
+| `streaming/` | Spark job: windowed counts, spike scores, alerts to Kafka and MongoDB (`detect.py`); alert backfill (`enrich_alerts.py`) |
+| `batch/` | Baselines from the events archive (`baselines.py`); history dump conversion is not built yet |
+| `eval/` | Replayer for backtests (`replay.py`), Current Events portal parser (`portal.py`); metrics are not built yet |
 | `dashboard/` | Streamlit app reading alerts from MongoDB |
-| `common/` | `TextEvent` schema, config loading, Kafka helper |
+| `common/` | `TextEvent` schema, config, Kafka and HTTP helpers, Wikidata lookup, Spark session |
 | `tests/` | Tests; they run on `tests/fixtures/` with no Kafka and no internet |
 
 ## Setup
@@ -28,7 +28,7 @@ Needs Docker, [uv](https://docs.astral.sh/uv/), and a JDK 17 or 21 for Spark.
 
 ```bash
 uv venv --python 3.11 .venv
-uv pip install --python .venv/bin/python -r requirements-dev.txt
+uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock
 cp .env.example .env            # then fill in WIKIPULSE_SALT and WIKIPULSE_CONTACT_EMAIL
 git config core.hooksPath .githooks   # local checks: no secrets, no AI-tool files
 ```
@@ -45,13 +45,23 @@ docker compose down            # stop (data volumes are kept)
 ```
 
 Kafka and MongoDB listen on `127.0.0.1` only and have no authentication. Do not publish them.
+The app containers run as uid 1000; on Linux, `./data` must be writable by that user (`chown -R 1000 data`).
 
 ```bash
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # macOS; Spark needs JDK 17 or 21
 python -m eval.replay --start 2026-11-01 --end 2026-11-08            # history -> events.replay
-python -m streaming.detect --run-id my-run --events-topic events.replay --starting-offsets earliest
+python -m streaming.detect --run-id my-run --events-topic events.replay --starting-offsets earliest --no-wikidata
 python -m dashboard.load_fixture                                     # sample alerts for the dashboard
+python -m eval.portal --start 2026-11-01 --end 2026-11-30            # Current Events portal -> data/ground_truth
+python -m batch.baselines --end 2026-12-01                           # normal activity per topic -> data/baselines
+python -m streaming.enrich_alerts --run-id live                      # fill country/topic_id on stored alerts
+python -m ingest.compact                                             # merge small Parquet files (the archiver does this hourly)
+python -m common.snapshot export snapshots/wikipulse.tar.gz          # share data: events, ground truth, baselines, alerts
+python -m common.snapshot import snapshots/wikipulse.tar.gz          # load a teammate's snapshot (needs MongoDB up)
+scripts/refresh_baselines.sh                                         # rebuild baselines from complete days and restart the detector
 ```
+
+The detector reads baselines at startup, so restart it after regenerating them (the refresh script does).
 
 ## Develop
 
@@ -63,7 +73,9 @@ pytest tests/test_detect.py -k <name>   # a single test
 
 - All settings (thresholds, windows, languages, topics, URLs) live in `config.yaml`.
 - Follow `docs/CONTRACTS.md`; propose contract changes in the PR description and get them approved first.
-- Pin every dependency version. Python 3.11, type hints, `ruff` for linting.
+- Pin every dependency version. After editing a `requirements*.txt`, run `scripts/lock.sh` and commit the
+  `.lock` files (every transitive dependency, with hashes); CI fails if they are stale.
+- Python 3.11, type hints, `ruff` for linting.
 - Never commit secrets or `.env`.
 
 ## Contributing

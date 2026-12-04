@@ -66,3 +66,73 @@ def test_handle_message_routes_kept_events_and_skips_the_rest():
     _, key, value = sink.sent[1]
     assert key == "wikipedia|en|2026 Example Earthquake"
     assert json.loads(value)["user"] != "Alice"
+
+
+# ---- the reconnect loop (fake HTTP, no network, no Kafka)
+
+import logging
+
+import pytest
+import requests
+
+from ingest import wikipedia as wiki
+
+
+class FakeStream:
+    """A streaming HTTP response: yields SSE lines, then optionally raises."""
+
+    def __init__(self, lines, then=None):
+        self.lines, self.then = lines, then
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def raise_for_status(self):
+        pass
+
+    def iter_lines(self, decode_unicode=True):
+        yield from self.lines
+        if self.then:
+            raise self.then
+
+
+def _sse(event_id, raw_line):
+    return [f"id: {event_id}", f"data: {raw_line}", ""]
+
+
+def test_run_resumes_from_last_event_id_and_logs_routine_drops_quietly(tmp_path, monkeypatch, caplog):
+    cfg = load_config()
+    cfg["collector"] = dict(cfg["collector"], state_file=str(tmp_path / "state.txt"))
+    raws = FIXTURE.read_text().splitlines()
+    seen_headers = []
+    script = iter([
+        requests.ConnectionError("Max retries exceeded"),                        # cannot connect at all
+        FakeStream(_sse("id-1", raws[0]), then=requests.exceptions.ChunkedEncodingError("Response ended prematurely")),
+        FakeStream(_sse("id-2", raws[1]), then=KeyboardInterrupt()),             # ends the loop
+    ])
+
+    def fake_get(url, headers, stream, timeout):
+        seen_headers.append(dict(headers))
+        step = next(script)
+        if isinstance(step, Exception):
+            raise step
+        return step
+
+    monkeypatch.setattr(wiki.requests, "get", fake_get)
+    monkeypatch.setattr(wiki.time, "sleep", lambda s: None)
+    sink = ListSink()
+    caplog.set_level(logging.INFO, logger="ingest.wikipedia")
+    with pytest.raises(KeyboardInterrupt):
+        wiki.run(cfg, sink, salt="s", user_agent="WikiPulse-test/0.0")
+
+    assert "Last-Event-ID" not in seen_headers[0] and "Last-Event-ID" not in seen_headers[1]
+    assert seen_headers[2]["Last-Event-ID"] == "id-1"                  # resumed after the drop
+    assert (tmp_path / "state.txt").read_text() == "id-2"              # saved on the way out
+    sent_ids = [json.loads(value)["event_id"] for topic, _, value in sink.sent if topic == "events.text"]
+    assert sent_ids == ["aaaaaaaa-0001", "aaaaaaaa-0002"]
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1 and "cannot read the stream" in warnings[0]   # only the real failure
+    assert any("stream dropped" in r.getMessage() and r.levelno == logging.INFO for r in caplog.records)
