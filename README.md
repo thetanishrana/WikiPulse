@@ -59,6 +59,7 @@ python -m ingest.compact                                             # merge sma
 python -m common.snapshot export snapshots/wikipulse.tar.gz          # share data: events, ground truth, baselines, alerts
 python -m common.snapshot import snapshots/wikipulse.tar.gz          # load a teammate's snapshot (needs MongoDB up)
 scripts/refresh_baselines.sh                                         # rebuild baselines from complete days and restart the detector
+scripts/daily.sh                                                     # all of the daily upkeep: alert backfill, baselines, fresh snapshot
 ```
 
 The detector reads baselines at startup, so restart it after regenerating them (the refresh script does).

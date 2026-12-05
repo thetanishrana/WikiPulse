@@ -50,6 +50,7 @@ detection:
   min_std: 1.0
   watermark_minutes: 10           # events later than this are dropped from windows
   trigger_seconds: 30
+  kafka_api_timeout_seconds: 300  # how long a Kafka read may stall before the task fails (Kafka default: 60)
   shuffle_partitions: 4           # small data; Spark's default of 200 is wasteful locally
   baselines_path: data/baselines  # Parquet from batch/; missing -> default baseline for all
   checkpoint_dir: data/checkpoints
