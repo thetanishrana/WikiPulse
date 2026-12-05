@@ -7,7 +7,7 @@ Definitions (docs/results.md repeats them next to the numbers):
   text equals the title, such as "Gaza war") are excluded: they are always busy and never "breaking".
   Titles are resolved through Wikipedia to their canonical page (redirects, capitalisation) before matching.
 - Recall: share of ground-truth articles with an alert window starting on the portal date or the next UTC day.
-  Also reported for the "detectable" subset: articles with at least one edit that day in our archive.
+  Also reported for the "detectable" subset: articles with at least one edit in a window starting on those two days.
 - Delay: minutes from the first edit in an alert's first window of the day to the edit that made it fire,
   computed from the archive in event time (alert documents store no wall-clock time).
 - Precision: from a labeled sample (--labels CSV with columns lang,topic,label = real|not|unsure);
@@ -141,9 +141,10 @@ def evaluate(
         """
         return {title} | ({canon[title]} if canon.get(title) else set())
 
-    edited: dict[date, set[str]] = {
-        d: set(g["topic"]) for d, g in events.assign(day=events["ts"].dt.date).groupby("day")
-    }
+    # Topics with at least one edit inside a 15-minute window that starts on each day: the same notion of
+    # "on that day" that recall uses for alert windows.
+    wc = bd.window_counts(events)
+    edited: dict[date, set[str]] = {d: set(g["topic"]) for d, g in wc.assign(day=wc["window_start"].dt.date).groupby("day")}
     w = windows.assign(day=windows["window_start"].dt.date)
     per_day: list[dict[str, Any]] = []
     all_delays: list[float] = []
@@ -154,7 +155,8 @@ def evaluate(
         portal_keys = set().union(*(names(t) for t in gt[gt["date"].isin([d, d + timedelta(days=1)])]["title"]))
         alerted_by_next_day = set(w[w["day"].isin([d, d + timedelta(days=1)])]["topic"])
         hit = [bool(k & alerted_by_next_day) for k in keys]
-        detectable = [bool(k & edited.get(d, set())) for k in keys]
+        edited_by_next_day = edited.get(d, set()) | edited.get(d + timedelta(days=1), set())
+        detectable = [bool(k & edited_by_next_day) for k in keys]
         today = w[w["day"] == d].sort_values("window_start", kind="stable")
         first = today.groupby("topic", sort=True).first()
         delay = ((first["fire_time"] - first["first_edit"]).dt.total_seconds() / 60).dropna()
@@ -193,6 +195,39 @@ def evaluate(
     }
 
 
+def ceiling(gt: pd.DataFrame, canon: dict[str, str | None], events: pd.DataFrame, days: list[date],
+            levels: tuple[int, ...] = (1, 3, 5, 8, 10, 15)) -> dict[str, Any]:
+    """How many portal articles had a burst a threshold detector could even see?
+
+    For each non-label portal article, its busiest 15-minute window (edits) on its portal day or the next
+    UTC day (the same two days recall allows). A detector that needs k edits in 15 minutes can catch at most
+    the articles whose busiest window has k or more.
+    """
+    counts = bd.window_counts(events)
+    best = counts.assign(day=counts["window_start"].dt.date).groupby(["topic", "day"])["n"].max().to_dict()
+    busiest: list[int] = []
+    for d in days:
+        for title in gt[(gt["date"] == d) & (~gt["rubric"])]["title"]:
+            names = {title} | ({canon[title]} if canon.get(title) else set())
+            busiest.append(max((best.get((n, d + timedelta(days=k)), 0) for n in names for k in (0, 1)), default=0))
+    total = len(busiest)
+    return {
+        "articles": total,
+        "at_least_edits": {str(k): sum(1 for b in busiest if b >= k) for k in levels},
+        "share_at_least_edits": {str(k): _ratio(sum(1 for b in busiest if b >= k), total) for k in levels},
+    }
+
+
+def volume_by_language(docs: list[dict[str, Any]], days: list[date]) -> dict[str, float]:
+    """Alert topics per day for each language (a topic counts once per day), over `days`."""
+    if not docs or not days:
+        return {}
+    df = pd.DataFrame(docs, columns=["lang", "topic", "window_start"])
+    df["day"] = pd.to_datetime(df["window_start"], utc=True).dt.date
+    df = df[df["day"].isin(days)].drop_duplicates(["lang", "topic", "day"])
+    return {lang: round(n / len(days), 1) for lang, n in sorted(df.groupby("lang").size().items())}
+
+
 def precision_from_labels(labels: pd.DataFrame, alerted: set[tuple[str, str]]) -> dict[str, Any]:
     """Precision over labeled alerts: real / (real + not). 'unsure' is reported but left out."""
     mine = labels[[(r.lang, r.topic) in alerted for r in labels.itertuples()]]
@@ -210,6 +245,7 @@ def compare(
     events: pd.DataFrame,
     days: list[date],
     det: dict[str, Any],
+    all_language_docs: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """WikiPulse and the edit-count baseline on the same days, at matched alert volume.
 
@@ -237,6 +273,8 @@ def compare(
     return {
         "wikipulse": ours,
         "baselines": baselines,
+        "ceiling": ceiling(gt, canon, events, days),
+        "volume_by_language": volume_by_language(all_language_docs or [], days),
         "volume_matched_within_10_percent": any(b["volume_gap"] is not None and abs(b["volume_gap"]) <= 0.10 for b in baselines),
         "title_resolution": {
             "portal_titles": len(canon),
@@ -291,6 +329,7 @@ def render_markdown(res: dict[str, Any], run_id: str, lang: str, precision: dict
         lines.append(row("Precision from labels",
                          f"{_pct(precision['precision'])} ({precision['real']} real, {precision['not']} not, "
                          f"{precision['unsure']} unsure of {precision['labeled']} labeled)", ["not labeled"] * len(bs)))
+    ce = res["ceiling"]
     tr = res["title_resolution"]
     verdict = "A baseline threshold lands within 10% of WikiPulse's volume." if res["volume_matched_within_10_percent"] else (
         "No whole-number threshold lands within 10% of WikiPulse's volume, so the two nearest are shown.")
@@ -299,10 +338,21 @@ def render_markdown(res: dict[str, Any], run_id: str, lang: str, precision: dict
         verdict,
         f"Portal titles resolved to a Wikipedia page: {tr['resolved']} of {tr['portal_titles']} ({_pct(tr['share_resolved'])}).",
         "",
+        "## How much could any burst detector catch?",
+        "",
+        (f"Of the {ce['articles']} portal articles, how many had a 15-minute window with at least k edits on their portal day or the next "
+         "(an upper bound on recall for a detector that needs k edits):"),
+        "",
+        "| k edits in 15 minutes | " + " | ".join(ce["at_least_edits"]) + " |",
+        "|---|" + "---|" * len(ce["at_least_edits"]),
+        "| Articles | " + " | ".join(f"{v} ({_pct(ce['share_at_least_edits'][k])})" for k, v in ce["at_least_edits"].items()) + " |",
+        "",
+        *([f"Alert topics per day by language (WikiPulse): {', '.join(f'{k} {v}' for k, v in res['volume_by_language'].items())}.", ""]
+          if res.get("volume_by_language") else []),
         "## Definitions",
         ("- **Recall**: share of portal articles with an alert window starting on the portal date or the next UTC day. "
          "Ongoing-story labels (link-only bullets, whose text equals the title) are excluded. "
-         "*Detectable* means the article had at least one edit that day in our archive. "
+         "*Detectable* means the article had at least one edit in a 15-minute window starting on those two days, in our archive. "
          "An article matches under its portal title or its current canonical title, because pages get renamed."),
         ("- **Delay**: minutes from the first edit in the alert's first window of the day to the edit that made it fire, "
          "computed from the archive in event time."),
@@ -335,14 +385,15 @@ def main() -> None:
     days = daterange(args.start, args.end)
     db = MongoClient(cfg["mongo"]["uri"])[cfg["mongo"]["database"]]
     gt = load_ground_truth(Path(cfg["portal"]["output_dir"]) / "part-0.parquet", args.start, args.end + timedelta(days=1), args.lang)
-    events = load_events(cfg["archiver"]["output_dir"], args.lang, args.start, args.end)
-    docs = list(db[cfg["mongo"]["alerts_collection"]].find({"run_id": args.run_id, "lang": args.lang}, {"_id": 0}))
+    # One extra day: recall counts alerts on the day after the portal date, for both detectors alike.
+    events = load_events(cfg["archiver"]["output_dir"], args.lang, args.start, args.end + timedelta(days=1))
+    docs = list(db[cfg["mongo"]["alerts_collection"]].find({"run_id": args.run_id}, {"_id": 0}))
     windows = windows_from_alerts(docs, args.lang)
     windows = windows[windows["window_start"] < pd.Timestamp(args.end + timedelta(days=2), tz="UTC")]
 
     client = WikidataClient(cfg, get_user_agent(cfg), cache=MongoCache(db[cfg["wikidata"]["cache_collection"]]))
     canon = resolve_titles(list(gt["title"]), lambda ts: client.canonical_titles(args.lang, ts))
-    res = compare(gt, canon, windows, events, days, cfg["detection"])
+    res = compare(gt, canon, windows, events, days, cfg["detection"], all_language_docs=docs)
 
     precision = None
     if args.labels:

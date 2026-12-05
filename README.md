@@ -54,6 +54,7 @@ python -m streaming.detect --run-id my-run --events-topic events.replay --starti
 python -m dashboard.load_fixture                                     # sample alerts for the dashboard
 python -m eval.portal --start 2026-11-01 --end 2026-11-30            # Current Events portal -> data/ground_truth
 python -m batch.baselines --end 2026-12-01                           # normal activity per topic -> data/baselines
+python -m eval.metrics --run-id live --start 2026-12-01 --end 2026-12-04   # recall, delay, volume vs the edit-count baseline -> docs/results.md
 python -m streaming.enrich_alerts --run-id live                      # fill country/topic_id on stored alerts
 python -m ingest.compact                                             # merge small Parquet files (the archiver does this hourly)
 python -m common.snapshot export snapshots/wikipulse.tar.gz          # share data: events, ground truth, baselines, alerts
