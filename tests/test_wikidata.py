@@ -153,3 +153,24 @@ def test_enrich_docs_fills_nulls_and_keeps_existing_values():
     assert (docs[0]["topic_id"], docs[0]["country"]) == ("Q1490", "Japan")
     assert (docs[1]["topic_id"], docs[1]["country"]) == ("Q9", "Keep")
     assert (docs[2]["topic_id"], docs[2]["country"]) == (None, None)
+
+
+def test_canonical_titles_follow_redirects_and_skip_sparql():
+    session = FakeSession()
+    got = _client(session).canonical_titles("en", TITLES)
+    assert got == {"Warren Buffett": "Warren Buffett", "Tokyo": "Tokyo", "UK": "United Kingdom",
+                   "ukraine": "Ukraine", "Zzqx nonexistent page 123": None}
+    assert session.count("wikipedia.org") == 1 and session.count("sparql") == 0   # no SPARQL needed
+
+
+def test_canonical_titles_are_cached_and_expire():
+    clock = {"t": datetime(2026, 12, 1, tzinfo=UTC)}
+    session, cache = FakeSession(), MemoryCache()
+    c = _client(session, cache, now=lambda: clock["t"])
+    c.canonical_titles("en", TITLES)
+    n = len(session.calls)
+    c.canonical_titles("en", TITLES)
+    assert len(session.calls) == n                           # served from cache
+    clock["t"] += timedelta(days=2)                          # a missing page is re-checked after a day ...
+    c.canonical_titles("en", TITLES)
+    assert len(session.calls) == n + 1                       # ... and only that one batch is fetched again

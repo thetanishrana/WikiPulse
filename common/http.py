@@ -6,6 +6,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+import requests
+
 log = logging.getLogger("common.http")
 RETRY_STATUSES = (429, 500, 502, 503, 504)
 
@@ -22,7 +24,12 @@ def get_json(
 ) -> dict[str, Any]:
     """GET and decode JSON. Retries with backoff (honouring Retry-After) when the API is busy."""
     for attempt in range(max_retries + 1):
-        resp = session.get(url, params=params, headers={"User-Agent": user_agent}, timeout=timeout)
+        try:
+            resp = session.get(url, params=params, headers={"User-Agent": user_agent}, timeout=timeout)
+        except (requests.Timeout, requests.ConnectionError) as exc:  # slow or unreachable: back off and retry
+            log.warning("request failed (attempt %d): %s", attempt + 1, type(exc).__name__)
+            sleep(2**attempt)
+            continue
         retryable = resp.status_code in RETRY_STATUSES
         body: dict[str, Any] = {}
         if not retryable:
