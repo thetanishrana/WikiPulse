@@ -17,8 +17,11 @@ def build_spark(cfg: dict[str, Any], app_name: str, *, with_kafka: bool = False)
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.sql.shuffle.partitions", cfg["detection"]["shuffle_partitions"])
     )
-    if master := os.environ.get("SPARK_MASTER"):  # default: local[*] when run with python
+    master = os.environ.get("SPARK_MASTER")
+    if master:  # default: local[*] when run with python
         builder = builder.master(master)
+    if not master or master.startswith("local"):  # one process: do not depend on the machine's network interface
+        builder = builder.config("spark.driver.bindAddress", "127.0.0.1").config("spark.driver.host", "127.0.0.1")
     if with_kafka:
         builder = builder.config("spark.jars.packages", KAFKA_PACKAGE)
     return builder.getOrCreate()
