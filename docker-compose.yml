@@ -129,6 +129,32 @@ services:
       - ./config.yaml:/app/config.yaml:ro
       - ./data:/app/data            # checkpoints (data/checkpoints/live) and baselines
 
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    container_name: wikipulse-web
+    command: ["python", "-m", "web.app", "--host", "0.0.0.0"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true                 # it only reads MongoDB and serves files
+    tmpfs: [/tmp]
+    ports:
+      - "127.0.0.1:8000:8000"       # loopback only; there is no login
+    environment:
+      WIKIPULSE_MONGO_URI: mongodb://mongo:27017
+    depends_on:
+      mongo:
+        condition: service_healthy
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
 volumes:
   kafka-data:
   mongo-data:
