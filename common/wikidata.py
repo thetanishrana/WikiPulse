@@ -158,7 +158,8 @@ class WikidataClient:
         return get_json(self.session, url, params, self.ua, max_retries=int(self.cfg["max_retries"]),
                         timeout=float(self.cfg["timeout_seconds"]), sleep=self.sleep)
 
-    def _fetch(self, lang: str, titles: list[str]) -> dict[str, WikidataInfo]:
+    def _pages(self, lang: str, titles: list[str]) -> tuple[dict[str, str | None], dict[str, str | None]]:
+        """One pageprops request -> ({title: Wikidata item or None}, {title: canonical title or None})."""
         data = self._get(
             self.cfg["wikipedia_api_url"].format(lang=lang),
             {"action": "query", "prop": "pageprops", "ppprop": "wikibase_item", "redirects": "1",
@@ -166,13 +167,45 @@ class WikidataClient:
         ).get("query", {})
         normalized = {n["from"]: n["to"] for n in data.get("normalized", [])}
         redirects = {r["from"]: r["to"] for r in data.get("redirects", [])}
-        items = {p["title"]: p.get("pageprops", {}).get("wikibase_item") for p in data.get("pages", [])}
-
+        pages = [p for p in data.get("pages", []) if not p.get("missing")]
+        items = {p["title"]: p.get("pageprops", {}).get("wikibase_item") for p in pages}
         qid_of: dict[str, str | None] = {}
+        canonical_of: dict[str, str | None] = {}
         for t in titles:
             final = normalized.get(t, t)
             final = redirects.get(final, final)
             qid_of[t] = items.get(final)
+            canonical_of[t] = final if final in items else None
+        return qid_of, canonical_of
+
+    def canonical_titles(self, lang: str, titles: list[str]) -> dict[str, str | None]:
+        """Each title's real page title (after capitalisation and redirects), or None if no such page.
+
+        Needs only Wikipedia (no SPARQL), and results are cached under `canon|lang|title`.
+        """
+        unique = list(dict.fromkeys(titles))
+        cached = self.cache.get_many([f"canon|{lang}|{t}" for t in unique])
+        out: dict[str, str | None] = {}
+        misses: list[str] = []
+        for t in unique:
+            doc = cached.get(f"canon|{lang}|{t}")
+            if doc and self._fresh({**doc, "topic_id": doc.get("canonical")}):
+                out[t] = doc["canonical"]
+            else:
+                misses.append(t)
+        size = int(self.cfg["batch_size"])
+        for i in range(0, len(misses), size):
+            if i:
+                self.sleep(float(self.cfg["batch_delay_seconds"]))
+            chunk = misses[i : i + size]
+            _, canonical_of = self._pages(lang, chunk)
+            stamp = self.now().isoformat()
+            self.cache.put_many({f"canon|{lang}|{t}": {"canonical": c, "fetched_at": stamp} for t, c in canonical_of.items()})
+            out.update(canonical_of)
+        return out
+
+    def _fetch(self, lang: str, titles: list[str]) -> dict[str, WikidataInfo]:
+        qid_of, _ = self._pages(lang, titles)
 
         qids = sorted({q for q in qid_of.values() if q})
         countries = self._countries(qids) if qids else {}
