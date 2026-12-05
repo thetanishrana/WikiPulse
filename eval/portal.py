@@ -131,8 +131,19 @@ def _plain_text(body: str) -> str:
     return re.sub(r"\s+", " ", BOLD_ITALIC.sub("", text)).strip(" ,;")
 
 
+def _is_label(body: str) -> bool:
+    """A bullet with only links and punctuation: an ongoing-story label (e.g. "Gaza war"), not a news item."""
+    rest = WIKILINK.sub("", ILL.sub("", EXTERNAL.sub("", TEMPLATE.sub("", body))))
+    return not re.sub(r"[\s,;:.()\-–—]+", "", TAG.sub("", BOLD_ITALIC.sub("", rest)))
+
+
 def parse_day(day: date, wikitext: str, cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    """One row per linked article for this day (first mention wins)."""
+    """One row per linked article for this day.
+
+    The first news item that mentions an article supplies its text and category. A link-only bullet
+    (an ongoing-story label) gives `text == title`; if the same article also appears in a real news
+    item that day, that item replaces the label, so the row is only a label if it never was news.
+    """
     lang = cfg["portal"]["lang"]
     wikitext = REF.sub("", COMMENT.sub("", wikitext))
     category: str | None = None
@@ -145,12 +156,18 @@ def parse_day(day: date, wikitext: str, cfg: dict[str, Any]) -> list[dict[str, A
             continue
         body = line.lstrip("*").strip()
         text = _plain_text(body)
+        label = _is_label(body)
         linkable = EXTERNAL.sub("", ILL.sub("", body))  # source links and non-English links are not articles
         for m in WIKILINK.finditer(TEMPLATE.sub("", linkable)):
             title = normalize_title(m.group(1).split("#")[0])
-            if not title or title in rows or _is_excluded(title, cfg):
+            if not title or _is_excluded(title, cfg):
                 continue
-            rows[title] = {"date": day, "title": title, "lang": lang, "category": category, "text": text}
+            row_text = title if label else text
+            if title in rows:
+                if rows[title]["text"] == title and not label:  # a news item beats an earlier label
+                    rows[title].update(category=category, text=row_text)
+                continue
+            rows[title] = {"date": day, "title": title, "lang": lang, "category": category, "text": row_text}
     return list(rows.values())
 
 

@@ -100,7 +100,7 @@ def test_edge_cases_on_small_wikitext():
     wt = (
         "{{Current events|top=yes}}\n"
         "'''Sports'''\n"
-        "*[[File:x.jpg]] [[November 15]] [[2026]] [[1990s]] [[19th century]] [[Wikipedia:Foo]] "
+        "*Something happened: [[File:x.jpg]] [[November 15]] [[2026]] [[1990s]] [[19th century]] [[Wikipedia:Foo]] "
         "[[Category:Bar]] [[Star Wars: A New Hope]] [[taylor swift|T. Swift]] [[Japan]] "
         "{{ill|Gaikoku|fr|Étranger}} [https://example.org (Source)] <ref>[[Ref Link]]</ref> "
         "<!-- [[Hidden]] --> [[Real_Event_2026#History|the event]] [[Real Event 2026]]\n"
@@ -111,7 +111,7 @@ def test_edge_cases_on_small_wikitext():
     assert [r["title"] for r in rows] == [
         "Star Wars: A New Hope", "Taylor swift", "Real Event 2026", "Another Topic"]
     text = rows[0]["text"]
-    assert text.startswith("November 15 2026 1990s 19th century Wikipedia:Foo Star Wars: A New Hope T. Swift")
+    assert text.startswith("Something happened: November 15 2026 1990s 19th century Wikipedia:Foo Star Wars: A New Hope T. Swift")
     assert "File:" not in text and "Category:" not in text  # images and categories vanish
     assert "Gaikoku" in text and "Hidden" not in text and "Source" not in text  # labels win, sources go
 
@@ -207,3 +207,37 @@ def test_ground_truth_replaces_only_the_rewritten_days(tmp_path):
     assert table.column_names == ["date", "title", "lang", "category", "text"]
     assert [(r["date"], r["title"]) for r in table.to_pylist()] == [(d1, "A"), (d2, "C"), (d2, "D")]
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_fetch_retries_when_the_connection_times_out():
+    import requests
+
+    day = date(2026, 11, 15)
+    ok = FakeResponse({"query": {"pages": [_page(portal_title(day, CFG["portal"]["title_template"]), "hi")]}})
+
+    class Flaky(FakeSession):
+        def get(self, url, params, headers, timeout):
+            if not self.calls:
+                self.calls.append(1)
+                raise requests.ReadTimeout("slow")
+            return super().get(url, params, headers, timeout)
+
+    sleeps = []
+    out = fetch_wikitext([day], CFG, user_agent="ua", session=Flaky([ok]), sleep=sleeps.append)
+    assert out == {day: "hi"} and sleeps == [1]
+
+
+def test_link_only_bullets_are_labels_even_when_the_display_text_differs():
+    wt = "'''Armed conflicts'''\n*[[Middle Eastern crisis (2023–present)|Middle Eastern crisis]]\n**[[2026 Iran war]], [[Oil tanker]]\n"
+    rows = {r["title"]: r for r in parse_day(OCT3, wt, CFG)}
+    assert rows["Middle Eastern crisis (2023–present)"]["text"] == "Middle Eastern crisis (2023–present)"   # = title
+    assert rows["Oil tanker"]["text"] == "Oil tanker"                                                      # a label too
+
+
+def test_a_news_item_replaces_an_earlier_label_for_the_same_article():
+    wt = ("'''Politics'''\n*[[2026 Victorian state election]]\n"
+          "**Voters go to the polls in the [[2026 Victorian state election]], with [[Labor]] ahead.\n")
+    rows = {r["title"]: r for r in parse_day(OCT3, wt, CFG)}
+    assert rows["2026 Victorian state election"]["text"].startswith("Voters go to the polls")   # not a label
+    assert rows["Labor"]["text"].startswith("Voters go to the polls")
+    assert len(rows) == 2
