@@ -20,7 +20,7 @@ Ground rules for every task:
 Owners can swap by agreement; note any change here.
 
 Tanish also keeps the team-lead duties:
-- Publish the data snapshot to the shared drive daily, and run `scripts/refresh_baselines.sh` daily.
+- Run `scripts/daily.sh` once a day (fills missing Wikidata fields on alerts, rebuilds baselines, exports a fresh snapshot), then publish the snapshot as a GitHub release for the team.
 - Keep the collector, archiver and detector running on a machine that does not sleep. Success metric: English archive gaps total at most 5 minutes from Dec 4 to Dec 9.
 - Review and merge pull requests promptly (a teammate's PR waits no longer than half a day).
 

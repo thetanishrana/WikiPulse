@@ -118,6 +118,7 @@ services:
     environment:
       WIKIPULSE_KAFKA_BOOTSTRAP: kafka:19092
       WIKIPULSE_MONGO_URI: mongodb://mongo:27017
+      SPARK_MASTER: "local[*,4]"      # local mode never retries a failed task unless told how many failures to allow
       WIKIPULSE_CONTACT_EMAIL: ${WIKIPULSE_CONTACT_EMAIL:-}   # for the Wikidata User-Agent; from .env
     depends_on:
       kafka-init:

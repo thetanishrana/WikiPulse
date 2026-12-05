@@ -153,6 +153,8 @@ def run(
         .option("subscribe", events_topic or cfg["kafka"]["topics"]["events"])
         .option("startingOffsets", starting_offsets)
         .option("failOnDataLoss", "false")
+        # A paused machine or a slow broker should not kill the stream: wait longer before a read times out.
+        .option("kafka.default.api.timeout.ms", str(int(det["kafka_api_timeout_seconds"]) * 1000))
         .load()
     )
     events = (
