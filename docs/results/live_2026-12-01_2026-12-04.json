@@ -1,0 +1,237 @@
+{
+  "baselines": [
+    {
+      "metrics": {
+        "alert_topic_days": 484,
+        "alerts_per_day": 121.0,
+        "days": [
+          "2026-12-01",
+          "2026-12-02",
+          "2026-12-03",
+          "2026-12-04"
+        ],
+        "delay_minutes_all": {
+          "median": 9.0,
+          "n": 484,
+          "p90": 13.05
+        },
+        "delay_minutes_portal_hits": {
+          "median": null,
+          "n": 0,
+          "p90": null
+        },
+        "detectable_articles": 63,
+        "per_day": [
+          {
+            "alert_topics": 112,
+            "alert_windows": 318,
+            "alerts_in_portal": 0,
+            "date": "2026-12-01",
+            "detectable": 27,
+            "portal_articles": 84,
+            "recall_hits": 0,
+            "recall_hits_detectable": 0,
+            "unresolved_titles": 0
+          },
+          {
+            "alert_topics": 97,
+            "alert_windows": 280,
+            "alerts_in_portal": 0,
+            "date": "2026-12-02",
+            "detectable": 9,
+            "portal_articles": 90,
+            "recall_hits": 0,
+            "recall_hits_detectable": 0,
+            "unresolved_titles": 0
+          },
+          {
+            "alert_topics": 150,
+            "alert_windows": 387,
+            "alerts_in_portal": 1,
+            "date": "2026-12-03",
+            "detectable": 13,
+            "portal_articles": 71,
+            "recall_hits": 0,
+            "recall_hits_detectable": 0,
+            "unresolved_titles": 0
+          },
+          {
+            "alert_topics": 125,
+            "alert_windows": 341,
+            "alerts_in_portal": 0,
+            "date": "2026-12-04",
+            "detectable": 14,
+            "portal_articles": 59,
+            "recall_hits": 0,
+            "recall_hits_detectable": 0,
+            "unresolved_titles": 0
+          }
+        ],
+        "portal_articles": 304,
+        "portal_match_rate": 0.0021,
+        "recall_all": 0.0,
+        "recall_detectable": 0.0,
+        "unresolved_titles": 0
+      },
+      "threshold_edits": 9,
+      "topic_days": 484,
+      "volume_gap": 0.213
+    },
+    {
+      "metrics": {
+        "alert_topic_days": 344,
+        "alerts_per_day": 86.0,
+        "days": [
+          "2026-12-01",
+          "2026-12-02",
+          "2026-12-03",
+          "2026-12-04"
+        ],
+        "delay_minutes_all": {
+          "median": 9.49,
+          "n": 344,
+          "p90": 13.29
+        },
+        "delay_minutes_portal_hits": {
+          "median": null,
+          "n": 0,
+          "p90": null
+        },
+        "detectable_articles": 63,
+        "per_day": [
+          {
+            "alert_topics": 78,
+            "alert_windows": 240,
+            "alerts_in_portal": 0,
+            "date": "2026-12-01",
+            "detectable": 27,
+            "portal_articles": 84,
+            "recall_hits": 0,
+            "recall_hits_detectable": 0,
+            "unresolved_titles": 0
+          },
+          {
+            "alert_topics": 66,
+            "alert_windows": 189,
+            "alerts_in_portal": 0,
+            "date": "2026-12-02",
+            "detectable": 9,
+            "portal_articles": 90,
+            "recall_hits": 0,
+            "recall_hits_detectable": 0,
+            "unresolved_titles": 0
+          },
+          {
+            "alert_topics": 111,
+            "alert_windows": 268,
+            "alerts_in_portal": 1,
+            "date": "2026-12-03",
+            "detectable": 13,
+            "portal_articles": 71,
+            "recall_hits": 0,
+            "recall_hits_detectable": 0,
+            "unresolved_titles": 0
+          },
+          {
+            "alert_topics": 89,
+            "alert_windows": 236,
+            "alerts_in_portal": 0,
+            "date": "2026-12-04",
+            "detectable": 14,
+            "portal_articles": 59,
+            "recall_hits": 0,
+            "recall_hits_detectable": 0,
+            "unresolved_titles": 0
+          }
+        ],
+        "portal_articles": 304,
+        "portal_match_rate": 0.0029,
+        "recall_all": 0.0,
+        "recall_detectable": 0.0,
+        "unresolved_titles": 0
+      },
+      "threshold_edits": 10,
+      "topic_days": 344,
+      "volume_gap": -0.1378
+    }
+  ],
+  "title_resolution": {
+    "portal_titles": 342,
+    "resolved": 342,
+    "share_resolved": 1.0,
+    "unresolved": []
+  },
+  "volume_matched_within_10_percent": false,
+  "wikipulse": {
+    "alert_topic_days": 399,
+    "alerts_per_day": 99.8,
+    "days": [
+      "2026-12-01",
+      "2026-12-02",
+      "2026-12-03",
+      "2026-12-04"
+    ],
+    "delay_minutes_all": {
+      "median": 6.5,
+      "n": 398,
+      "p90": 11.96
+    },
+    "delay_minutes_portal_hits": {
+      "median": 10.07,
+      "n": 1,
+      "p90": 10.07
+    },
+    "detectable_articles": 63,
+    "per_day": [
+      {
+        "alert_topics": 105,
+        "alert_windows": 344,
+        "alerts_in_portal": 1,
+        "date": "2026-12-01",
+        "detectable": 27,
+        "portal_articles": 84,
+        "recall_hits": 0,
+        "recall_hits_detectable": 0,
+        "unresolved_titles": 0
+      },
+      {
+        "alert_topics": 83,
+        "alert_windows": 252,
+        "alerts_in_portal": 1,
+        "date": "2026-12-02",
+        "detectable": 9,
+        "portal_articles": 90,
+        "recall_hits": 0,
+        "recall_hits_detectable": 0,
+        "unresolved_titles": 0
+      },
+      {
+        "alert_topics": 132,
+        "alert_windows": 347,
+        "alerts_in_portal": 1,
+        "date": "2026-12-03",
+        "detectable": 13,
+        "portal_articles": 71,
+        "recall_hits": 0,
+        "recall_hits_detectable": 0,
+        "unresolved_titles": 0
+      },
+      {
+        "alert_topics": 79,
+        "alert_windows": 197,
+        "alerts_in_portal": 1,
+        "date": "2026-12-04",
+        "detectable": 14,
+        "portal_articles": 59,
+        "recall_hits": 1,
+        "recall_hits_detectable": 1,
+        "unresolved_titles": 0
+      }
+    ],
+    "portal_articles": 304,
+    "portal_match_rate": 0.01,
+    "recall_all": 0.0033,
+    "recall_detectable": 0.0159,
+    "unresolved_titles": 0
+  }
+}
