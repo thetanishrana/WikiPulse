@@ -39,7 +39,7 @@ def test_heat_rewards_editors_and_languages_and_fades_with_silence():
 
 def test_routine_pages_are_flagged_by_their_titles():
     for title in ["The Voice of Germany season 16", "2026 Big 12 Championship Game", "List of rivers of Peru",
-                  "2026–27 Premier League", "Bigg Boss (Hindi TV series) season 20"]:
+                  "2026–27 Premier League", "Bigg Boss (Hindi TV series) season 20", "Deaths in 2026", "2026 in film"]:
         assert is_routine(title), title
     for title in ["Nidal Hasan", "Friedrich Merz", "2026 Strait of Hormuz crisis", "Fortinet", "Example Earthquake"]:
         assert not is_routine(title), title

@@ -127,3 +127,9 @@ wikidata:
   max_retries: 3
   cooldown_seconds: 60            # after a failed lookup, skip enrichment this long so alerts keep flowing
   country_properties: [P17, P27, P495]   # country, citizenship, country of origin; first found wins
+
+web:
+  host: 127.0.0.1                 # inside Docker the compose file uses 0.0.0.0 and publishes the port on loopback only
+  port: 8000
+  run: live                       # the run shown by default; ?run=<name> shows another (a replay or backtest)
+  cache_seconds: 5                # many viewers share one computation per few seconds

@@ -18,7 +18,8 @@ Read first: [`docs/PLAN.md`](docs/PLAN.md) (scope and phases), [`docs/CONTRACTS.
 | `streaming/` | Spark job: windowed counts, spike scores, alerts to Kafka and MongoDB (`detect.py`); alert backfill (`enrich_alerts.py`) |
 | `batch/` | Baselines from the events archive (`baselines.py`); history dump conversion is not built yet |
 | `eval/` | Replayer for backtests (`replay.py`), Current Events portal parser (`portal.py`); metrics are not built yet |
-| `dashboard/` | Streamlit app reading alerts from MongoDB |
+| `web/` | The web page: live stories ranked by heat (FastAPI + plain HTML/CSS/JS), served on http://localhost:8000 |
+| `dashboard/` | Story grouping used by the web page (`stories.py`) and the earlier Streamlit app |
 | `common/` | `TextEvent` schema, config, Kafka and HTTP helpers, Wikidata lookup, Spark session |
 | `tests/` | Tests; they run on `tests/fixtures/` with no Kafka and no internet |
 
@@ -39,7 +40,8 @@ git config core.hooksPath .githooks   # local checks: no secrets, no AI-tool fil
 
 ```bash
 docker compose up -d --build   # Kafka, MongoDB, collector, archiver, detector (data in ./data)
-streamlit run dashboard/app.py # dashboard on http://localhost:8501
+open http://localhost:8000     # the web page (a `web` service in the stack); ?run=<name> shows a replay or backtest run
+streamlit run dashboard/app.py # the earlier Streamlit dashboard on http://localhost:8501
 docker compose logs -f collector
 docker compose down            # stop (data volumes are kept)
 ```

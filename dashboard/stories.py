@@ -16,7 +16,7 @@ from dashboard.data import wikipedia_url
 # Pages that spike because something is scheduled or ongoing (seasons, tournaments, lists), not because the
 # world just changed. A transparent title heuristic: it can be wrong, so the app shows a count and a toggle.
 ROUTINE = re.compile(
-    r"\bseason\b|^List of\b|^\d{4}[–-]\d{2,4}\b|\bchampionships?\b|\btournaments?\b|\bPremier League\b|\bWorld Cup\b"
+    r"\bseason\b|^List of\b|^Deaths in\b|^\d{4} in\b|^\d{4}[–-]\d{2,4}\b|\bchampionships?\b|\btournaments?\b|\bPremier League\b|\bWorld Cup\b"
     r"|\bGrand Prix\b|\bCup\b|\bLeague\b|\b(FIFA|UEFA|NBA|NFL|NHL|MLB|WTA|ATP)\b|\bepisodes?\b|\bseries \d",
     re.IGNORECASE,
 )
