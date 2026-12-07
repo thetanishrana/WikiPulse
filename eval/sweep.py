@@ -32,6 +32,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from common.reverts import drop_reverts
 from eval import metrics
 
 log = logging.getLogger("eval.sweep")
@@ -44,8 +45,12 @@ ISO_FMT = "%Y-%m-%dT%H:%M:%SZ"
 # ------------------------------------------------------------------ loading
 
 
-def load_events(root: Path | str, start: date, end: date, langs: list[str] | None = None) -> pd.DataFrame:
-    """Archive rows for days start..end (inclusive), deduplicated by event_id. Adds `ts` (UTC)."""
+def load_events(root: Path | str, start: date, end: date, langs: list[str] | None = None,
+                with_text: bool = False) -> pd.DataFrame:
+    """Archive rows for days start..end (inclusive), deduplicated by event_id. Adds `ts` (UTC).
+
+    `with_text` also loads the edit summary, which is only needed to ignore revert-like edits.
+    """
     import pyarrow.dataset as ds
 
     days = [d.isoformat() for d in metrics.daterange(start, end)]
@@ -53,7 +58,7 @@ def load_events(root: Path | str, start: date, end: date, langs: list[str] | Non
     if langs:
         flt &= ds.field("lang").isin(langs)
     table = ds.dataset(root, format="parquet", partitioning="hive").to_table(
-        filter=flt, columns=["event_id", "source", "lang", "topic", "event_time", "user", "is_bot"]
+        filter=flt, columns=["event_id", "source", "lang", "topic", "event_time", "user", "is_bot", *(["text"] if with_text else [])]
     )
     df = table.to_pandas().drop_duplicates("event_id")
     for c in ("source", "lang"):
@@ -193,12 +198,17 @@ def run_grid(
     min_scores: list[float],
     baselines_path: str | None,
     lang: str = "en",
+    ignore_reverts: bool = False,
 ) -> list[dict[str, Any]]:
-    """One result row per setting: volume (all languages and per language) and English recall and delay."""
+    """One result row per setting: volume (all languages and per language) and English recall and delay.
+
+    With `ignore_reverts`, alerts are computed without revert-like edits; recall's "detectable" and the
+    ceiling still look at every edit (an article is detectable if anyone edited it).
+    """
     en_events = events[events["lang"] == lang].sort_values(["topic", "ts", "user"], kind="stable").reset_index(drop=True)
     out = []
     for w in windows:
-        sweep = Sweep(events, det, w, load_baselines(baselines_path, w),
+        sweep = Sweep(drop_reverts(events) if ignore_reverts else events, det, w, load_baselines(baselines_path, w),
                       floor_users=min(min_users), floor_score=min(min_scores))
         for mu, ms in product(min_users, min_scores):
             a = sweep.alerts(mu, ms)
@@ -223,7 +233,7 @@ def run_grid(
 
 
 def render_grid(rows: list[dict[str, Any]], days: list[date], lang: str, baselines_path: str | None,
-                canon_source: str, target: float) -> str:
+                canon_source: str, target: float, ignore_reverts: bool = False) -> str:
     cur = next((r for r in rows if r["current"]), None)
 
     def rel(r: dict[str, Any]) -> str:
@@ -244,6 +254,8 @@ def render_grid(rows: list[dict[str, Any]], days: list[date], lang: str, baselin
          f"Title matching: {canon_source}. Regenerate with `python -m eval.sweep grid --start {days[0]} --end {days[-1]}` "
          "(see the module docstring)."),
         "",
+        *([("**Revert-like edits (undo, rollback, vandalism cleanup) are not counted** when deciding whether a window alerts; "
+           "see `common/reverts.py`."), ""] if ignore_reverts else []),
         (f"Target: at most {target:g} alert topics per day (all languages) with recall on detectable rows no more than "
          "10% below the current settings (marked **bold**). Recall and delay follow `eval.metrics`."),
         "",
@@ -271,12 +283,13 @@ def render_grid(rows: list[dict[str, Any]], days: list[date], lang: str, baselin
 # ------------------------------------------------------------------ check against Spark
 
 
-def spark_alerts(day: date, cfg: dict[str, Any], events_dir: str, baselines_path: str | None) -> pd.DataFrame:
+def spark_alerts(day: date, cfg: dict[str, Any], events_dir: str, baselines_path: str | None,
+                 ignore_reverts: bool = False) -> pd.DataFrame:
     """The Spark job's window + scoring code (streaming.detect) on one day of the archive, in batch mode."""
     from pyspark.sql import functions as F
 
     from common.spark import build_spark
-    from streaming.detect import aggregate_windows, score_alerts
+    from streaming.detect import aggregate_windows, score_alerts, without_reverts
     from streaming.detect import load_baselines as spark_baselines
 
     spark = build_spark(cfg, "wikipulse-sweep-check")
@@ -288,6 +301,8 @@ def spark_alerts(day: date, cfg: dict[str, Any], events_dir: str, baselines_path
         .dropDuplicates(["event_id"])
         .withColumn("ts", F.to_timestamp("event_time"))
     )
+    if ignore_reverts:
+        ev = without_reverts(ev)
     b = spark_baselines(spark, cfg, baselines_path or "none")
     rows = score_alerts(aggregate_windows(ev, cfg), b, cfg).toPandas()
     return rows[rows["window_start"].str.startswith(day.isoformat())].reset_index(drop=True)
@@ -303,18 +318,21 @@ def _full_set(df: pd.DataFrame) -> set[tuple[Any, ...]]:
 
 
 def check_day(day: date, cfg: dict[str, Any], events_dir: str, baselines_path: str | None,
-              stored: list[dict[str, Any]] | None) -> dict[str, Any]:
+              stored: list[dict[str, Any]] | None, ignore_reverts: bool = False) -> dict[str, Any]:
     det = cfg["detection"]
-    events = load_events(events_dir, day, day + timedelta(days=1))
+    events = load_events(events_dir, day, day + timedelta(days=1), with_text=ignore_reverts)
+    if ignore_reverts:
+        events = drop_reverts(events)
     ours = alerts_for(events, det, load_baselines(baselines_path, int(det["window_minutes"])))
     ours = ours[ours["window_start"].dt.date == day].copy()
     ours["window_start"] = ours["window_start"].dt.strftime(ISO_FMT)
-    theirs = spark_alerts(day, cfg, events_dir, baselines_path)
+    theirs = spark_alerts(day, cfg, events_dir, baselines_path, ignore_reverts)
     a, b = _full_set(ours), _full_set(theirs)
     report: dict[str, Any] = {
         "day": day.isoformat(),
         "settings": {k: det[k] for k in ("window_minutes", "slide_minutes", "min_unique_users", "min_score", "min_std")},
         "baselines": baselines_path or "none",
+        "ignore_revert_edits": ignore_reverts,
         "sweep_alerts": len(a),
         "spark_alerts": len(b),
         "identical": a == b,
@@ -386,13 +404,16 @@ def main() -> None:
     g.add_argument("--lang", default="en", help="language that recall is measured on")
     g.add_argument("--target", type=float, default=60, help="alert topics per day, all languages")
     g.add_argument("--resolve-titles", action="store_true", help="resolve portal titles through Wikipedia first")
-    g.add_argument("--out", type=Path, default=Path("docs/sweep.md"))
+    g.add_argument("--out", type=Path, default=None,
+                   help="markdown report (default docs/sweep.md, or docs/sweep_no_reverts.md with --ignore-reverts)")
     c = sub.add_parser("check", help="compare the sweep with the Spark job on one day")
     c.add_argument("--day", required=True, type=date.fromisoformat)
     c.add_argument("--alerts", type=Path, help="JSONL of stored alert documents to compare with as well")
     c.add_argument("--run-id", help="compare with this run's alerts in MongoDB as well")
     for sp in (g, c):
         sp.add_argument("--events", default=cfg["archiver"]["output_dir"])
+        sp.add_argument("--ignore-reverts", action="store_true", default=bool(det.get("ignore_revert_edits", False)),
+                        help="do not count revert-like edits (undo, rollback, vandalism cleanup); default: detection.ignore_revert_edits")
         sp.add_argument("--baselines", default=det["baselines_path"], help='Parquet dir, or "none" for the default baseline')
     args = p.parse_args()
     baselines = None if args.baselines == "none" else args.baselines
@@ -408,8 +429,8 @@ def main() -> None:
 
             coll = MongoClient(cfg["mongo"]["uri"])[cfg["mongo"]["database"]][cfg["mongo"]["alerts_collection"]]
             stored = list(coll.find({"run_id": args.run_id}, {"_id": 0}))
-        report = check_day(args.day, cfg, args.events, baselines, stored)
-        out = Path("docs/results") / f"sweep_check_{args.day}.json"
+        report = check_day(args.day, cfg, args.events, baselines, stored, args.ignore_reverts)
+        out = Path("docs/results") / f"sweep_check_{args.day}{'_no_reverts' if args.ignore_reverts else ''}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8")
         print(json.dumps(report, indent=2, default=str))
@@ -424,12 +445,15 @@ def main() -> None:
         resolve_and_cache(canon_path, list(gt["title"]), args.lang, cfg)
     canon, canon_source = load_canon(canon_path, list(gt["title"]))
     # The day after `end` is loaded too: recall counts an alert on the portal date or the next day.
-    events = load_events(args.events, args.start, args.end + timedelta(days=1))
-    rows = run_grid(events, gt, canon, days, det, args.window, args.min_users, args.min_score, baselines, args.lang)
-    out_json = Path("docs/results") / f"sweep_{args.start}_{args.end}.json"
+    events = load_events(args.events, args.start, args.end + timedelta(days=1), with_text=args.ignore_reverts)
+    rows = run_grid(events, gt, canon, days, det, args.window, args.min_users, args.min_score, baselines, args.lang,
+                    ignore_reverts=args.ignore_reverts)
+    suffix = "_no_reverts" if args.ignore_reverts else ""
+    out_json = Path("docs/results") / f"sweep_{args.start}_{args.end}{suffix}.json"
+    args.out = args.out or Path(f"docs/sweep{suffix}.md")
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(rows, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
-    args.out.write_text(render_grid(rows, days, args.lang, baselines, canon_source, args.target), encoding="utf-8")
+    args.out.write_text(render_grid(rows, days, args.lang, baselines, canon_source, args.target, args.ignore_reverts), encoding="utf-8")
     print(args.out.read_text(encoding="utf-8"))
     print(f"saved {out_json}")
 

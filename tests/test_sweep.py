@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from common.config import load_config
+from common.reverts import drop_reverts
 from eval.metrics import add_fire_times
 from eval.sweep import ISO_FMT, Sweep, alerts_for, explode_windows, topic_volume
 from streaming.detect import aggregate_windows, parse_events, score_alerts
@@ -15,7 +16,11 @@ DET = CFG["detection"]
 T0 = datetime(2026, 12, 2, 11, 50, tzinfo=UTC)
 
 
-def _random_events(seed=7, n=1500):
+SUMMARIES = ["Added source", "fixed typo", "Updated figures", "Reverted edits by X (talk) to last version by Y",
+             "Undid revision 5 by X", "rv vandalism", ""]
+
+
+def _random_events(seed=7, n=1500, summaries=False):
     """Bursty synthetic edits: a few busy topics, many quiet ones, some bots, two languages."""
     rnd = random.Random(seed)
     rows = []
@@ -31,6 +36,7 @@ def _random_events(seed=7, n=1500):
             "event_time": (T0 + timedelta(seconds=int(max(0, minute) * 60))).strftime(ISO_FMT),
             "user": f"u{rnd.randrange(12)}",
             "is_bot": rnd.random() < 0.1,
+            **({"text": rnd.choice(SUMMARIES)} if summaries else {}),
         })
     return rows
 
@@ -41,8 +47,8 @@ def _pandas_events(rows):
     return df
 
 
-def _spark_alerts(spark, rows, cfg, baselines=None):
-    events = parse_events(spark.createDataFrame([(json.dumps(r),) for r in rows], ["value"]))
+def _spark_alerts(spark, rows, cfg, baselines=None, ignore_reverts=False):
+    events = parse_events(spark.createDataFrame([(json.dumps(r),) for r in rows], ["value"]), ignore_reverts=ignore_reverts)
     return score_alerts(aggregate_windows(events, cfg), baselines, cfg).toPandas()
 
 
@@ -114,3 +120,21 @@ def test_topic_volume_counts_a_topic_once_per_day():
     })
     v = topic_volume(a, [datetime(2026, 12, 1).date(), datetime(2026, 12, 2).date()])
     assert v == {"alert_topics_per_day": 1.5, "per_lang": {"en": 1.0, "fr": 0.5}}
+
+
+def test_sweep_matches_the_spark_job_when_reverts_are_ignored(spark):
+    rows = _random_events(summaries=True)
+    expected = _as_set(_spark_alerts(spark, rows, CFG, ignore_reverts=True))
+    plain = _as_set(_spark_alerts(spark, rows, CFG))
+    got = _sweep_set(alerts_for(drop_reverts(_pandas_events(rows)), DET, None))
+    assert expected and expected != plain      # the option must change the result, or this test proves nothing
+    assert got == expected                     # and the sweep must predict exactly what the detector does
+
+
+def test_ignoring_reverts_never_creates_alerts():
+    rows = _random_events(summaries=True)
+    events = _pandas_events(rows)
+    kept = _sweep_set(alerts_for(drop_reverts(events), DET, None))
+    everything = _sweep_set(alerts_for(events, DET, None))
+    assert {(k[0], k[1], k[2]) for k in kept} <= {(k[0], k[1], k[2]) for k in everything}
+

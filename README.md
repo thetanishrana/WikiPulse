@@ -67,6 +67,8 @@ scripts/daily.sh                                                     # all of th
 
 The detector reads baselines at startup, so restart it after regenerating them (the refresh script does).
 
+To stop counting revert-like edits (undo, rollback, vandalism cleanup; see `common/reverts.py`), set `detection.ignore_revert_edits: true` in `config.yaml` and restart the detector. It is off by default. `python -m eval.sweep grid --start D --end D --ignore-reverts` shows what it would do to alert volume, recall and delay, and `python -m eval.sweep check --day D --ignore-reverts` confirms the sweep still matches the Spark job with it on.
+
 ## Develop
 
 ```bash
