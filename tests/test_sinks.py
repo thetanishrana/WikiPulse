@@ -1,4 +1,7 @@
 import json
+from datetime import UTC, datetime
+
+from pymongo import UpdateMany
 
 from common.wikidata import WikidataInfo
 from streaming.sinks import AlertSink
@@ -9,18 +12,37 @@ ROW = {"source": "wikipedia", "lang": "en", "topic": "Tokyo", "window_start": "2
 
 
 class FakeColl:
-    """In-memory stand-in for the alerts collection that applies the real UpdateOne documents."""
+    """In-memory stand-in for the alerts collection that applies the real UpdateOne and UpdateMany documents."""
 
     def __init__(self):
         self.docs, self.bulk_calls = {}, 0
 
+    @staticmethod
+    def _match(d, flt):
+        for k, v in flt.items():
+            if isinstance(v, dict) and "$gte" in v:
+                if not (d.get(k) is not None and d[k] >= v["$gte"]):
+                    return False
+            elif d.get(k) != v:
+                return False
+        return True
+
     def find_one(self, flt, sort=None, projection=None):
-        hits = [d for d in self.docs.values() if all(d.get(k) == v for k, v in flt.items())]
+        hits = [d for d in self.docs.values() if self._match(d, flt)]
         return min(hits, key=lambda d: d["first_seen"]) if hits else None
+
+    def find(self, flt, projection=None, limit=0):
+        hits = [dict(d) for d in self.docs.values() if self._match(d, flt)]
+        return hits[:limit] if limit else hits
 
     def bulk_write(self, ops):
         self.bulk_calls += 1
         for op in ops:
+            if isinstance(op, UpdateMany):
+                for d in self.docs.values():
+                    if self._match(d, op._filter):
+                        d.update(op._doc.get("$set", {}))
+                continue
             key = (op._filter["run_id"], op._filter["alert_id"])
             new = key not in self.docs
             doc = self.docs.setdefault(key, dict(op._filter) if new else {})
@@ -41,21 +63,26 @@ class FakeKafka:
 
 
 class FakeWikidata:
-    def __init__(self, fail=False):
-        self.fail, self.calls = fail, 0
+    def __init__(self, fail=False, empty=False):
+        self.fail, self.empty, self.calls = fail, empty, 0
 
     def lookup_many(self, lang, titles):
         self.calls += 1
         if self.fail:
             raise RuntimeError("wikidata down")
+        if self.empty:                                   # pages with no Wikidata item
+            return {t: WikidataInfo(None, None) for t in titles}
         return {t: WikidataInfo("Q1490", "Japan") for t in titles}
 
 
-def _sink(wikidata=None, clock=None, cooldown=60.0):
+WALL = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)    # "now" for the healing window; ROW's window ends 10:15 the same day
+
+
+def _sink(wikidata=None, clock=None, cooldown=60.0, heal=120.0):
     coll, kafka = FakeColl(), FakeKafka()
     kw = {"now": lambda: clock["t"]} if clock else {}
     sink = AlertSink("live", alerts_topic="alerts", coll=coll, kafka=kafka, wikidata=wikidata,
-                     cooldown_seconds=cooldown, **kw)
+                     cooldown_seconds=cooldown, heal_interval_seconds=heal, wall=lambda: WALL, **kw)
     return sink, coll, kafka
 
 
@@ -171,3 +198,64 @@ def test_backfill_fills_only_missing_values_and_only_the_chosen_run():
     assert wd.calls == 1
     assert backfill(BackfillColl(docs), wd, "live") == (0, 0)      # nothing left to do
     assert backfill(BackfillColl(docs), wd) == (1, 2)              # no run filter: the other run too
+
+
+# ------------------------------------------------------------------ healing
+
+
+def _row(topic, start="2026-12-02T09:00:00Z", end="2026-12-02T09:15:00Z", lang="en"):
+    return dict(ROW, topic=topic, lang=lang, window_start=start, window_end=end)
+
+
+def test_windows_missed_during_an_outage_are_filled_in_once_wikidata_is_back():
+    clock, wd = {"t": 1000.0}, FakeWikidata(fail=True)
+    sink, coll, _ = _sink(wd, clock, cooldown=60, heal=120)
+    sink.write([_row("Tokyo")])                                  # Wikidata is down: stored without an ID
+    assert all(d["topic_id"] is None for d in coll.docs.values())
+    wd.fail = False
+    clock["t"] += 200                                            # cooldown and heal interval have passed
+    sink.write([_row("Other", start="2026-12-02T09:30:00Z", end="2026-12-02T09:45:00Z")])
+    ids = {d["topic"]: (d["topic_id"], d["country"]) for d in coll.docs.values()}
+    assert ids == {"Tokyo": ("Q1490", "Japan"), "Other": ("Q1490", "Japan")}      # the old window was healed too
+
+
+def test_healing_runs_at_most_once_per_interval():
+    clock, wd = {"t": 1000.0}, FakeWikidata(empty=True)           # nothing ever gets an ID, so healing always has work
+    sink, _coll, _ = _sink(wd, clock, cooldown=60, heal=120)
+    sink.write([_row("A")])
+    assert wd.calls == 2                                           # the batch itself, then one healing pass
+    clock["t"] += 30
+    sink.write([_row("B", start="2026-12-02T09:30:00Z", end="2026-12-02T09:45:00Z")])
+    assert wd.calls == 3                                           # only the batch: healing waits for its interval
+    clock["t"] += 200
+    sink.write([_row("C", start="2026-12-02T09:50:00Z", end="2026-12-02T10:05:00Z")])
+    assert wd.calls == 5                                           # the batch, and healing again
+
+
+def test_old_windows_and_existing_values_are_left_alone():
+    clock, wd = {"t": 1000.0}, FakeWikidata()
+    sink, coll, _ = _sink(wd, clock)
+    coll.docs[("live", "old")] = {"run_id": "live", "alert_id": "old", "lang": "en", "topic": "Ancient", "topic_id": None,
+                                  "country": None, "window_end": "2026-11-20T10:15:00Z", "first_seen": "x"}
+    coll.docs[("live", "kept")] = {"run_id": "live", "alert_id": "kept", "lang": "en", "topic": "Tokyo", "topic_id": None,
+                                   "country": "Keep Me", "window_end": "2026-12-02T09:15:00Z", "first_seen": "x"}
+    sink.write([_row("Now")])
+    assert coll.docs[("live", "old")]["topic_id"] is None                     # older than the healing window
+    assert coll.docs[("live", "kept")]["topic_id"] == "Q1490" and coll.docs[("live", "kept")]["country"] == "Keep Me"
+
+
+def test_a_failure_while_healing_never_breaks_delivery_and_starts_a_cooldown():
+    clock, wd = {"t": 1000.0}, FakeWikidata(fail=True)
+    sink, _coll, kafka = _sink(wd, clock)
+    sink.write([_row("Tokyo")])
+    assert len(kafka.sent) == 1 and wd.calls == 1               # delivered; the failed lookup paused everything after it
+
+
+def test_healing_also_runs_on_a_batch_with_no_new_alerts():
+    clock, wd = {"t": 1000.0}, FakeWikidata(fail=True)
+    sink, coll, _ = _sink(wd, clock, cooldown=60, heal=120)
+    sink.write([_row("Tokyo")])                                   # stored without an ID while Wikidata is down
+    wd.fail = False
+    clock["t"] += 200
+    sink.write([])                                                # a quiet batch
+    assert next(iter(coll.docs.values()))["topic_id"] == "Q1490"
