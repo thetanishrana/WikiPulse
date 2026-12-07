@@ -2,94 +2,18 @@
   "baselines": [
     {
       "metrics": {
-        "alert_topic_days": 484,
-        "alerts_per_day": 121.0,
-        "days": [
-          "2026-12-01",
-          "2026-12-02",
-          "2026-12-03",
-          "2026-12-04"
-        ],
-        "delay_minutes_all": {
-          "median": 9.0,
-          "n": 484,
-          "p90": 13.05
-        },
-        "delay_minutes_portal_hits": {
-          "median": null,
-          "n": 0,
-          "p90": null
-        },
-        "detectable_articles": 63,
-        "per_day": [
-          {
-            "alert_topics": 112,
-            "alert_windows": 318,
-            "alerts_in_portal": 0,
-            "date": "2026-12-01",
-            "detectable": 27,
-            "portal_articles": 84,
-            "recall_hits": 0,
-            "recall_hits_detectable": 0,
-            "unresolved_titles": 0
-          },
-          {
-            "alert_topics": 97,
-            "alert_windows": 280,
-            "alerts_in_portal": 0,
-            "date": "2026-12-02",
-            "detectable": 9,
-            "portal_articles": 90,
-            "recall_hits": 0,
-            "recall_hits_detectable": 0,
-            "unresolved_titles": 0
-          },
-          {
-            "alert_topics": 150,
-            "alert_windows": 387,
-            "alerts_in_portal": 1,
-            "date": "2026-12-03",
-            "detectable": 13,
-            "portal_articles": 71,
-            "recall_hits": 0,
-            "recall_hits_detectable": 0,
-            "unresolved_titles": 0
-          },
-          {
-            "alert_topics": 125,
-            "alert_windows": 341,
-            "alerts_in_portal": 0,
-            "date": "2026-12-04",
-            "detectable": 14,
-            "portal_articles": 59,
-            "recall_hits": 0,
-            "recall_hits_detectable": 0,
-            "unresolved_titles": 0
-          }
-        ],
-        "portal_articles": 304,
-        "portal_match_rate": 0.0021,
-        "recall_all": 0.0,
-        "recall_detectable": 0.0,
-        "unresolved_titles": 0
-      },
-      "threshold_edits": 9,
-      "topic_days": 484,
-      "volume_gap": 0.213
-    },
-    {
-      "metrics": {
-        "alert_topic_days": 344,
+        "alert_topic_days": 430,
         "alerts_per_day": 86.0,
         "days": [
+          "2026-11-30",
           "2026-12-01",
           "2026-12-02",
           "2026-12-03",
           "2026-12-04"
         ],
         "delay_minutes_all": {
-          "median": 9.49,
-          "n": 344,
+          "median": 9.48,
+          "n": 430,
           "p90": 13.29
         },
         "delay_minutes_portal_hits": {
@@ -97,14 +21,25 @@
           "n": 0,
           "p90": null
         },
-        "detectable_articles": 63,
+        "detectable_articles": 137,
         "per_day": [
+          {
+            "alert_topics": 86,
+            "alert_windows": 218,
+            "alerts_in_portal": 0,
+            "date": "2026-11-30",
+            "detectable": 31,
+            "portal_articles": 84,
+            "recall_hits": 0,
+            "recall_hits_detectable": 0,
+            "unresolved_titles": 0
+          },
           {
             "alert_topics": 78,
             "alert_windows": 240,
             "alerts_in_portal": 0,
             "date": "2026-12-01",
-            "detectable": 27,
+            "detectable": 36,
             "portal_articles": 84,
             "recall_hits": 0,
             "recall_hits_detectable": 0,
@@ -115,7 +50,7 @@
             "alert_windows": 189,
             "alerts_in_portal": 0,
             "date": "2026-12-02",
-            "detectable": 9,
+            "detectable": 26,
             "portal_articles": 90,
             "recall_hits": 0,
             "recall_hits_detectable": 0,
@@ -126,7 +61,7 @@
             "alert_windows": 268,
             "alerts_in_portal": 1,
             "date": "2026-12-03",
-            "detectable": 13,
+            "detectable": 26,
             "portal_articles": 71,
             "recall_hits": 0,
             "recall_hits_detectable": 0,
@@ -137,58 +72,95 @@
             "alert_windows": 236,
             "alerts_in_portal": 0,
             "date": "2026-12-04",
-            "detectable": 14,
+            "detectable": 18,
             "portal_articles": 59,
             "recall_hits": 0,
             "recall_hits_detectable": 0,
             "unresolved_titles": 0
           }
         ],
-        "portal_articles": 304,
-        "portal_match_rate": 0.0029,
+        "portal_articles": 388,
+        "portal_match_rate": 0.0023,
         "recall_all": 0.0,
         "recall_detectable": 0.0,
         "unresolved_titles": 0
       },
       "threshold_edits": 10,
-      "topic_days": 344,
-      "volume_gap": -0.1378
+      "topic_days": 430,
+      "volume_gap": -0.089
     }
   ],
+  "ceiling": {
+    "articles": 388,
+    "at_least_edits": {
+      "1": 137,
+      "10": 0,
+      "15": 0,
+      "3": 22,
+      "5": 5,
+      "8": 0
+    },
+    "share_at_least_edits": {
+      "1": 0.3531,
+      "10": 0.0,
+      "15": 0.0,
+      "3": 0.0567,
+      "5": 0.0129,
+      "8": 0.0
+    }
+  },
   "title_resolution": {
-    "portal_titles": 342,
-    "resolved": 342,
+    "portal_titles": 433,
+    "resolved": 433,
     "share_resolved": 1.0,
     "unresolved": []
   },
-  "volume_matched_within_10_percent": false,
+  "volume_by_language": {
+    "de": 12.0,
+    "en": 94.4,
+    "es": 17.8,
+    "fr": 7.0
+  },
+  "volume_matched_within_10_percent": true,
   "wikipulse": {
-    "alert_topic_days": 399,
-    "alerts_per_day": 99.8,
+    "alert_topic_days": 472,
+    "alerts_per_day": 94.4,
     "days": [
+      "2026-11-30",
       "2026-12-01",
       "2026-12-02",
       "2026-12-03",
       "2026-12-04"
     ],
     "delay_minutes_all": {
-      "median": 6.5,
-      "n": 398,
-      "p90": 11.96
+      "median": 6.45,
+      "n": 472,
+      "p90": 11.95
     },
     "delay_minutes_portal_hits": {
       "median": 10.07,
       "n": 1,
       "p90": 10.07
     },
-    "detectable_articles": 63,
+    "detectable_articles": 137,
     "per_day": [
+      {
+        "alert_topics": 73,
+        "alert_windows": 194,
+        "alerts_in_portal": 1,
+        "date": "2026-11-30",
+        "detectable": 31,
+        "portal_articles": 84,
+        "recall_hits": 0,
+        "recall_hits_detectable": 0,
+        "unresolved_titles": 0
+      },
       {
         "alert_topics": 105,
         "alert_windows": 344,
         "alerts_in_portal": 1,
         "date": "2026-12-01",
-        "detectable": 27,
+        "detectable": 36,
         "portal_articles": 84,
         "recall_hits": 0,
         "recall_hits_detectable": 0,
@@ -199,7 +171,7 @@
         "alert_windows": 252,
         "alerts_in_portal": 1,
         "date": "2026-12-02",
-        "detectable": 9,
+        "detectable": 26,
         "portal_articles": 90,
         "recall_hits": 0,
         "recall_hits_detectable": 0,
@@ -210,7 +182,7 @@
         "alert_windows": 347,
         "alerts_in_portal": 1,
         "date": "2026-12-03",
-        "detectable": 13,
+        "detectable": 26,
         "portal_articles": 71,
         "recall_hits": 0,
         "recall_hits_detectable": 0,
@@ -221,17 +193,17 @@
         "alert_windows": 197,
         "alerts_in_portal": 1,
         "date": "2026-12-04",
-        "detectable": 14,
+        "detectable": 18,
         "portal_articles": 59,
         "recall_hits": 1,
         "recall_hits_detectable": 1,
         "unresolved_titles": 0
       }
     ],
-    "portal_articles": 304,
-    "portal_match_rate": 0.01,
-    "recall_all": 0.0033,
-    "recall_detectable": 0.0159,
+    "portal_articles": 388,
+    "portal_match_rate": 0.0106,
+    "recall_all": 0.0026,
+    "recall_detectable": 0.0073,
     "unresolved_titles": 0
   }
 }

@@ -7,10 +7,12 @@ import pytest
 from eval import baseline_detector as bd
 from eval.metrics import (
     add_fire_times,
+    ceiling,
     compare,
     evaluate,
     precision_from_labels,
     render_markdown,
+    volume_by_language,
     windows_from_alerts,
 )
 
@@ -198,3 +200,32 @@ def test_a_title_that_is_only_known_under_its_new_name_matches_too():
     ev = _events(_burst("New Name", 1, 10, 0, 6))
     w = add_fire_times(_windows([("New Name", ts(1, 10, 0))]), ev, DET)
     assert evaluate(gt, {"Old Name": "New Name"}, w, ev, [D1])["recall_all"] == 1.0
+
+
+def test_ceiling_counts_articles_by_their_busiest_window_and_skips_labels():
+    # Non-label portal rows: Quake (6 edits in one window), Vote (1), Quiet (0), Edited (1), UK -> "United Kingdom" (6).
+    c = ceiling(GT, CANON, EVENTS, [D1])
+    assert c["articles"] == 5
+    assert c["at_least_edits"] == {"1": 4, "3": 2, "5": 2, "8": 0, "10": 0, "15": 0}
+    assert c["share_at_least_edits"]["3"] == 0.4
+
+
+def test_ceiling_and_detectable_count_edits_on_the_day_after_too():
+    gt = _gt([(D1, "Late", "A thing happens")])
+    ev = _events(_burst("Late", 2, 3, 0, 5))                       # the burst is on Dec 2, the day after the portal date
+    assert ceiling(gt, {"Late": "Late"}, ev, [D1])["at_least_edits"]["5"] == 1
+    w = add_fire_times(_windows([("Late", ts(2, 3, 0))]), ev, DET)
+    r = evaluate(gt, {"Late": "Late"}, w, ev, [D1])
+    assert (r["detectable_articles"], r["recall_all"]) == (1, 1.0)
+
+
+def test_alert_volume_by_language_counts_a_topic_once_per_day():
+    docs = [
+        {"lang": "en", "topic": "A", "window_start": "2026-12-01T10:00:00Z"},
+        {"lang": "en", "topic": "A", "window_start": "2026-12-01T10:05:00Z"},     # same topic, same day
+        {"lang": "en", "topic": "B", "window_start": "2026-12-02T09:00:00Z"},
+        {"lang": "fr", "topic": "C", "window_start": "2026-12-01T11:00:00Z"},
+        {"lang": "fr", "topic": "D", "window_start": "2026-12-09T11:00:00Z"},     # outside the days
+    ]
+    assert volume_by_language(docs, [D1, D2]) == {"en": 1.0, "fr": 0.5}
+    assert volume_by_language([], [D1]) == {}
