@@ -7,19 +7,19 @@ from streaming.sinks import make_alert_docs
 CFG = load_config()  # window 15/5, min_unique_users 3, min_score 4, default baseline 0.5/1.0
 
 
-def _ev(i, topic, user, time, bot=False, lang="en"):
+def _ev(i, topic, user, time, bot=False, lang="en", text=None):
     return json.dumps(
         {"event_id": f"e{i}", "source": "wikipedia", "event_time": time, "lang": lang,
-         "topic": topic, "user": user, "is_bot": bot}
+         "topic": topic, "user": user, "is_bot": bot, "text": text}
     )
 
 
-def _events_df(spark, rows):
-    return parse_events(spark.createDataFrame([(r,) for r in rows], ["value"]))
+def _events_df(spark, rows, ignore_reverts=False):
+    return parse_events(spark.createDataFrame([(r,) for r in rows], ["value"]), ignore_reverts=ignore_reverts)
 
 
-def _alerts(spark, rows, baselines=None):
-    windows = aggregate_windows(_events_df(spark, rows), CFG)
+def _alerts(spark, rows, baselines=None, ignore_reverts=False):
+    windows = aggregate_windows(_events_df(spark, rows, ignore_reverts), CFG)
     return [r.asDict() for r in score_alerts(windows, baselines, CFG).collect()]
 
 
@@ -75,3 +75,45 @@ def test_make_alert_docs_ids_types_and_first_seen():
     # Already stored earlier first_seen wins over this batch.
     kept = make_alert_docs([row], "live", {("wikipedia", "en", "Quake"): "2026-10-31T00:00:00Z"})
     assert kept[0]["first_seen"] == "2026-10-31T00:00:00Z"
+
+
+# ------------------------------------------------------------- ignoring revert edits
+
+
+def _edit_war(topic="Dispute"):
+    """Five edits by 3 people in one slot, but two of the people only undo each other."""
+    return [
+        _ev(1, topic, "a", "2026-11-01T12:01:00Z", text="Added a paragraph"),
+        _ev(2, topic, "b", "2026-11-01T12:01:10Z", text="Reverted edits by a (talk) to last version by c"),
+        _ev(3, topic, "a", "2026-11-01T12:01:20Z", text="Added the paragraph again"),
+        _ev(4, topic, "c", "2026-11-01T12:01:30Z", text="Undid revision 3 by a (talk)"),
+        _ev(5, topic, "a", "2026-11-01T12:01:40Z", text="Added the paragraph a third time"),
+    ]
+
+
+def test_revert_edits_are_off_by_default_so_merging_changes_nothing():
+    assert CFG["detection"]["ignore_revert_edits"] is False
+
+
+def test_an_edit_war_alerts_today_but_not_when_reverts_are_ignored(spark):
+    rows = _edit_war()
+    assert {a["unique_users"] for a in _alerts(spark, rows)} == {3}        # a, b and c all count
+    assert _alerts(spark, rows, ignore_reverts=True) == []                 # only "a" is left
+
+
+def test_a_real_burst_still_alerts_and_only_the_reverts_stop_counting(spark):
+    rows = [_ev(i, "Quake", u, "2026-11-01T12:01:00Z", text="Updated the casualty figures") for i, u in enumerate("abcde")]
+    rows += [_ev(10, "Quake", "f", "2026-11-01T12:02:00Z", text="Reverted vandalism"),
+             _ev(11, "Quake", "g", "2026-11-01T12:02:30Z", text="rv")]
+    plain = {(a["window_start"], a["event_count"], a["unique_users"]) for a in _alerts(spark, rows)}
+    ignored = {(a["window_start"], a["event_count"], a["unique_users"]) for a in _alerts(spark, rows, ignore_reverts=True)}
+    assert plain and ignored
+    assert max(c for _, c, _ in plain) == 7 and max(u for _, _, u in plain) == 7
+    assert max(c for _, c, _ in ignored) == 5 and max(u for _, _, u in ignored) == 5
+
+
+def test_missing_summaries_and_other_languages_are_never_treated_as_reverts(spark):
+    rows = [_ev(i, "Page", u, "2026-11-01T12:01:00Z", text=None) for i, u in enumerate("abcde")]
+    rows += [_ev(10 + i, "Seite", u, "2026-11-01T12:01:00Z", lang="de", text="Quelle ergänzt") for i, u in enumerate("abcde")]
+    assert {a["topic"] for a in _alerts(spark, rows, ignore_reverts=True)} == {"Page", "Seite"}
+

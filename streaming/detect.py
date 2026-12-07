@@ -25,6 +25,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
+from common.reverts import spark_is_revert
 from common.spark import build_spark
 
 log = logging.getLogger("streaming.detect")
@@ -38,20 +39,30 @@ EVENT_SCHEMA = T.StructType(
         T.StructField("topic", T.StringType()),
         T.StructField("user", T.StringType()),
         T.StructField("is_bot", T.BooleanType()),
+        T.StructField("text", T.StringType()),   # the edit summary; only read when revert edits are ignored
     ]
 )
 ISO_FMT = "yyyy-MM-dd'T'HH:mm:ss'Z'"
 KEYS = ["source", "lang", "topic"]
 
 
-def parse_events(df: DataFrame) -> DataFrame:
-    """JSON string column `value` -> typed columns, with `ts` as a timestamp."""
-    return (
+def without_reverts(events: DataFrame) -> DataFrame:
+    """Drop edits whose summary is revert-like (see common/reverts.py). Needs `lang` and `text`."""
+    return events.where(~spark_is_revert(F.col("lang"), F.col("text")))
+
+
+def parse_events(df: DataFrame, ignore_reverts: bool = False) -> DataFrame:
+    """JSON string column `value` -> typed columns, with `ts` as a timestamp.
+
+    With `ignore_reverts`, revert-like edits are dropped before anything is counted.
+    """
+    events = (
         df.select(F.from_json(F.col("value").cast("string"), EVENT_SCHEMA).alias("e"))
         .select("e.*")
         .where(F.col("event_id").isNotNull() & F.col("event_time").isNotNull())
         .withColumn("ts", F.to_timestamp("event_time"))
     )
+    return without_reverts(events) if ignore_reverts else events
 
 
 def aggregate_windows(events: DataFrame, cfg: dict[str, Any]) -> DataFrame:
@@ -158,7 +169,7 @@ def run(
         .load()
     )
     events = (
-        parse_events(raw)
+        parse_events(raw, ignore_reverts=bool(det.get("ignore_revert_edits", False)))
         .withWatermark("ts", f"{det['watermark_minutes']} minutes")
         .dropDuplicatesWithinWatermark(["event_id"])
     )
