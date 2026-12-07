@@ -67,6 +67,8 @@ scripts/daily.sh                                                     # all of th
 
 The detector reads baselines at startup, so restart it after regenerating them (the refresh script does).
 
+`config.yaml` is mounted into the containers as a single file, and the services read it once at startup. Git replaces the file on `git pull` and `git checkout`, and a container's mount keeps pointing at the old copy, so after any change to `config.yaml` run `docker compose restart collector archiver detector web`.
+
 ## Develop
 
 ```bash
