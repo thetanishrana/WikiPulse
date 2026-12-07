@@ -9,10 +9,13 @@ from eval.metrics import (
     add_fire_times,
     ceiling,
     compare,
+    consolidate,
     evaluate,
     precision_from_labels,
+    read_labels,
     render_markdown,
     volume_by_language,
+    wilson,
     windows_from_alerts,
 )
 
@@ -123,7 +126,9 @@ def test_precision_from_labels_ignores_unsure_and_unrelated_topics():
     labels = pd.DataFrame({"lang": ["en"] * 5, "topic": ["A", "B", "C", "D", "Z"],
                            "label": ["real", "real", "not", "unsure", "real"]})
     p = precision_from_labels(labels, {("en", "A"), ("en", "B"), ("en", "C"), ("en", "D")})
-    assert p == {"labeled": 4, "real": 2, "not": 1, "unsure": 1, "precision": 0.6667}
+    assert {k: p[k] for k in ("labeled", "real", "not", "unsure", "precision")} == {
+        "labeled": 4, "real": 2, "not": 1, "unsure": 1, "precision": 0.6667}
+    assert p["ci95"][0] < 0.6667 < p["ci95"][1]
 
 
 def test_alert_documents_become_windows():
@@ -229,3 +234,51 @@ def test_alert_volume_by_language_counts_a_topic_once_per_day():
     ]
     assert volume_by_language(docs, [D1, D2]) == {"en": 1.0, "fr": 0.5}
     assert volume_by_language([], [D1]) == {}
+
+
+# ------------------------------------------------------------------ labels
+
+
+def _labels_csv(tmp_path, name, rows, bom=True):
+    path = tmp_path / name
+    body = "topic,lang,url,first_window,score,label,notes\n" + "".join(f"{t},{lang},u,w,5,{lab},\n" for t, lang, lab in rows)
+    path.write_text(body, encoding="utf-8-sig" if bom else "utf-8")
+    return path
+
+
+def test_labeling_tool_files_are_read_as_they_are(tmp_path):
+    rows = [("A", "en", "real"), ("B", "en", "not_event"), ("C", "fr", "Not Event"), ("D", "en", "UNSURE"), ("E", "en", "")]
+    for bom in (True, False):
+        df = read_labels(_labels_csv(tmp_path, f"l{bom}.csv", rows, bom=bom))
+        assert list(df.columns) == ["lang", "topic", "label"]                     # no BOM in the first column name
+        assert dict(zip(df["topic"], df["label"], strict=True)) == {"A": "real", "B": "not", "C": "not", "D": "unsure"}   # E not labeled yet
+
+
+def test_unknown_labels_and_missing_columns_are_reported(tmp_path):
+    with pytest.raises(ValueError, match="unknown label"):
+        read_labels(_labels_csv(tmp_path, "bad.csv", [("A", "en", "maybe")]))
+    (tmp_path / "nocol.csv").write_text("topic,label\nA,real\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="missing column"):
+        read_labels(tmp_path / "nocol.csv")
+
+
+def test_two_labelers_are_combined_with_agree_else_unsure(tmp_path):
+    a = read_labels(_labels_csv(tmp_path, "a.csv", [("A", "en", "real"), ("B", "en", "real"), ("C", "en", "not_event")]))
+    b = read_labels(_labels_csv(tmp_path, "b.csv", [("A", "en", "real"), ("B", "en", "not_event"), ("C", "en", "not_event")]))
+    assert dict(zip(consolidate(a, b)["topic"], consolidate(a, b)["label"], strict=True)) == {"A": "real", "B": "unsure", "C": "not"}
+    with pytest.raises(ValueError, match="same labeled topics"):
+        consolidate(a, b.iloc[:2])
+
+
+def test_the_wilson_interval_matches_known_values_and_handles_no_data():
+    lo, hi = wilson(62, 100)
+    assert (round(lo, 3), round(hi, 3)) == (0.522, 0.709)
+    assert wilson(0, 0) == (0.0, 0.0) and wilson(5, 5)[1] == pytest.approx(1.0)
+
+
+def test_precision_appears_in_the_report_with_its_interval(tmp_path):
+    labels = read_labels(_labels_csv(tmp_path, "l.csv", [("A", "en", "real"), ("B", "en", "real"), ("C", "en", "not_event")]))
+    p = precision_from_labels(labels, {("en", "A"), ("en", "B"), ("en", "C")})
+    res = compare(GT, CANON, WINDOWS, EVENTS, [D1], DET)
+    text = render_markdown(res, "live", "en", p)
+    assert "Precision from labels | 66.7% (2 real, 1 not an event, 0 unsure of 3 labeled, 95% CI" in text
