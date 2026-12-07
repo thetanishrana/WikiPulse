@@ -32,14 +32,27 @@ def heat(peak_editors: int, languages: int, hours_since_last_alert: float) -> fl
     return round(peak_editors * (1 + 0.5 * (languages - 1)) * 0.5 ** (max(hours_since_last_alert, 0) / HALF_LIFE_HOURS), 2)
 
 
+def with_story_ids(alerts: pd.DataFrame) -> pd.DataFrame:
+    """Add story_id: the article's Wikidata item, else `lang|topic`.
+
+    The item is decided per article, not per alert window. Enrichment can lag (Wikimedia unreachable for a
+    while), leaving some windows of an article without an ID; those must still join their article's story
+    instead of forming a duplicate one.
+    """
+    df = alerts.copy()
+    known = (df.dropna(subset=["topic_id"]).drop_duplicates(["lang", "topic"], keep="last")
+             .set_index(["lang", "topic"])["topic_id"].to_dict())
+    df["story_id"] = [known.get((lang, topic)) or f"{lang}|{topic}" for lang, topic in zip(df["lang"], df["topic"], strict=True)]
+    return df
+
+
 def build_stories(alerts: pd.DataFrame, now: datetime) -> pd.DataFrame:
     """One row per story, hottest first. `alerts` is dashboard.data.to_frame(...) output."""
     cols = ["story_id", "title", "languages", "titles", "urls", "country", "topic_id", "peak_editors", "peak_edits",
             "peak_score", "normal_edits", "first_seen", "last_alert", "windows", "routine", "heat"]
     if alerts.empty:
         return pd.DataFrame(columns=cols)
-    df = alerts.copy()
-    df["story_id"] = df["topic_id"].where(df["topic_id"].notna(), df["lang"] + "|" + df["topic"])
+    df = with_story_ids(alerts)
     rows = []
     for story_id, g in df.groupby("story_id", sort=False):
         biggest = g.sort_values(["unique_users", "event_count"], ascending=False)
@@ -72,7 +85,6 @@ def build_stories(alerts: pd.DataFrame, now: datetime) -> pd.DataFrame:
 
 def story_timeline(alerts: pd.DataFrame, story_id: str) -> pd.DataFrame:
     """Editors and edits per alert window for one story (all its languages), oldest first."""
-    key = alerts["topic_id"].where(alerts["topic_id"].notna(), alerts["lang"] + "|" + alerts["topic"])
-    sub = alerts[key == story_id]
+    sub = with_story_ids(alerts).query("story_id == @story_id")
     return (sub.groupby("window_start", as_index=True)[["unique_users", "event_count"]].max()
             .rename(columns={"unique_users": "editors", "event_count": "edits"}).sort_index())

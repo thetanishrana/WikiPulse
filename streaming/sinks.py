@@ -6,6 +6,7 @@ import logging
 import time
 from collections import defaultdict
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 log = logging.getLogger("streaming.sinks")
@@ -96,12 +97,18 @@ class AlertSink:
         kafka: Any,
         wikidata: Any | None = None,
         cooldown_seconds: float = 60.0,
+        heal_interval_seconds: float = 120.0,
+        heal_hours: float = 24.0,
+        heal_limit: int = 200,
         now: Callable[[], float] = time.monotonic,
+        wall: Callable[[], datetime] = lambda: datetime.now(UTC),
         closer: Callable[[], None] = lambda: None,
     ) -> None:
         self.run_id, self.topic, self.coll, self.kafka = run_id, alerts_topic, coll, kafka
-        self.wikidata, self.cooldown, self.now, self._close = wikidata, cooldown_seconds, now, closer
+        self.wikidata, self.cooldown, self.now, self.wall, self._close = wikidata, cooldown_seconds, now, wall, closer
+        self.heal_interval, self.heal_hours, self.heal_limit = heal_interval_seconds, heal_hours, heal_limit
         self._skip_until = 0.0
+        self._next_heal = 0.0
 
     @classmethod
     def from_config(cls, cfg: dict[str, Any], run_id: str, *, enrich: bool = True) -> AlertSink:
@@ -118,6 +125,8 @@ class AlertSink:
             kafka=KafkaSink(cfg["kafka"]["bootstrap_servers"]),
             wikidata=_make_wikidata_client(cfg, db) if enrich else None,
             cooldown_seconds=float(cfg["wikidata"]["cooldown_seconds"]),
+            heal_interval_seconds=float(cfg["wikidata"]["heal_interval_seconds"]),
+            heal_hours=float(cfg["wikidata"]["heal_hours"]),
             closer=client.close,
         )
 
@@ -134,11 +143,11 @@ class AlertSink:
         return out
 
     def write(self, rows: list[dict[str, Any]]) -> None:
-        if not rows:
-            return
-        docs = make_alert_docs(rows, self.run_id, self._earliest_known(rows))
-        self._store(docs)
-        self._enrich(docs)
+        if rows:
+            docs = make_alert_docs(rows, self.run_id, self._earliest_known(rows))
+            self._store(docs)
+            self._enrich(docs)
+        self._heal()               # also on quiet batches, so a gap closes without waiting for the next alert
 
     def _store(self, docs: list[dict[str, Any]]) -> None:
         from pymongo import UpdateOne
@@ -181,6 +190,40 @@ class AlertSink:
         except (OSError, RuntimeError, ValueError, KeyError, PyMongoError) as exc:
             self._skip_until = self.now() + self.cooldown
             log.warning("Wikidata enrichment failed (%s); skipping it for %.0fs", exc, self.cooldown)
+
+    def _heal(self) -> None:
+        """Retry recent windows that still lack a Wikidata ID, e.g. after Wikimedia was unreachable for a while.
+
+        Runs every `heal_interval_seconds` at most, uses the same cache (a page with no item is not looked up
+        again for a day) and the same cooldown after a failure. Values already set are never overwritten.
+        """
+        from pymongo import UpdateMany
+        from pymongo.errors import PyMongoError
+
+        if self.wikidata is None or self.now() < self._skip_until or self.now() < self._next_heal:
+            return
+        self._next_heal = self.now() + self.heal_interval
+        cutoff = (self.wall() - timedelta(hours=self.heal_hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            rows = self.coll.find({"run_id": self.run_id, "topic_id": None, "window_end": {"$gte": cutoff}},
+                                  {"_id": 0, "lang": 1, "topic": 1}, limit=self.heal_limit * 5)
+            by_lang: dict[str, set[str]] = {}
+            for r in rows:
+                by_lang.setdefault(r["lang"], set()).add(r["topic"])
+            ops = []
+            for lang, topics in by_lang.items():
+                for topic, info in self.wikidata.lookup_many(lang, sorted(topics)[: self.heal_limit]).items():
+                    base = {"run_id": self.run_id, "lang": lang, "topic": topic}
+                    if info.topic_id:
+                        ops.append(UpdateMany({**base, "topic_id": None}, {"$set": {"topic_id": info.topic_id}}))
+                    if info.country:
+                        ops.append(UpdateMany({**base, "country": None}, {"$set": {"country": info.country}}))
+            if ops:
+                self.coll.bulk_write(ops)
+                log.info("Wikidata: filled in %d missing values on earlier alert windows", len(ops))
+        except (OSError, RuntimeError, ValueError, KeyError, PyMongoError) as exc:
+            self._skip_until = self.now() + self.cooldown
+            log.warning("Wikidata healing failed (%s); skipping it for %.0fs", exc, self.cooldown)
 
     def close(self) -> None:
         self._close()

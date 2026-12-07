@@ -54,3 +54,33 @@ def test_timeline_merges_the_languages_of_a_story_and_is_ordered():
 
 def test_no_alerts_means_no_stories():
     assert build_stories(pd.DataFrame(), NOW).empty
+
+
+def _alert(topic, topic_id, start, lang="en", users=5):
+    return {"alert_id": f"{lang}|{topic}|{start}", "run_id": "live", "source": "wikipedia", "lang": lang, "topic": topic,
+            "topic_id": topic_id, "window_start": start, "window_end": start.replace(":00:00", ":15:00"),
+            "event_count": 8, "unique_users": users, "baseline_mean": 0.5, "baseline_std": 1.0, "score": 7.5,
+            "first_seen": start, "country": None}
+
+
+def test_an_article_whose_windows_are_only_partly_enriched_is_still_one_story():
+    # Wikidata was unreachable for the later windows, so they have no item; they must not form a second story.
+    docs = [_alert("Some Event", "Q42", "2026-11-01T10:00:00Z", users=8),
+            _alert("Some Event", "Q42", "2026-11-01T11:00:00Z", users=6),
+            _alert("Some Event", None, "2026-11-01T12:00:00Z", users=7)]
+    stories = build_stories(to_frame(docs), NOW)
+    assert len(stories) == 1
+    story = stories.iloc[0]
+    assert (story["story_id"], story["windows"], story["peak_editors"], story["topic_id"]) == ("Q42", 3, 8, "Q42")
+    assert len(story_timeline(to_frame(docs), "Q42")) == 3            # the timeline includes the unenriched window
+
+
+def test_an_article_with_no_wikidata_item_anywhere_keeps_its_own_story():
+    docs = [_alert("Brand New Page", None, "2026-11-01T10:00:00Z"), _alert("Other Page", "Q7", "2026-11-01T10:00:00Z")]
+    stories = build_stories(to_frame(docs), NOW)
+    assert sorted(stories["story_id"]) == ["Q7", "en|Brand New Page"]
+
+
+def test_the_same_title_in_two_languages_is_not_merged_without_an_item():
+    docs = [_alert("Paris", None, "2026-11-01T10:00:00Z", lang="en"), _alert("Paris", None, "2026-11-01T10:00:00Z", lang="fr")]
+    assert len(build_stories(to_frame(docs), NOW)) == 2
