@@ -10,7 +10,8 @@ Definitions (docs/results.md repeats them next to the numbers):
   Also reported for the "detectable" subset: articles with at least one edit in a window starting on those two days.
 - Delay: minutes from the first edit in an alert's first window of the day to the edit that made it fire,
   computed from the archive in event time (alert documents store no wall-clock time).
-- Precision: from a labeled sample (--labels CSV with columns lang,topic,label = real|not|unsure);
+- Precision: from a labeled sample (--labels CSV with columns lang,topic,label = real|not_event|unsure; give both
+  labelers' files to apply "agree -> that label, otherwise unsure"), with a 95% Wilson interval;
   without labels, the portal-match rate, which is a lower bound.
 - Alert volume: distinct topics with a window starting on each day (a topic counts once per day).
 The same definitions are applied to an English-only edit-count baseline at matched alert volume.
@@ -228,11 +229,55 @@ def volume_by_language(docs: list[dict[str, Any]], days: list[date]) -> dict[str
     return {lang: round(n / len(days), 1) for lang, n in sorted(df.groupby("lang").size().items())}
 
 
+LABEL_ALIASES = {"real": "real", "not": "not", "not_event": "not", "not_an_event": "not", "notevent": "not", "unsure": "unsure"}
+
+
+def read_labels(path: Path | str) -> pd.DataFrame:
+    """Labeled alerts from a CSV with columns lang, topic, label (plus any others, such as url and notes).
+
+    Accepts the labeling tool's files as they are: a byte-order mark from Excel, and the label spellings
+    real / not_event / unsure (also "not"). Rows with a blank label are not labeled yet and are skipped.
+    """
+    df = pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    missing = {"lang", "topic", "label"} - set(df.columns)
+    if missing:
+        raise ValueError(f"{path}: missing column(s) {sorted(missing)}")
+    norm = df["label"].str.strip().str.lower().str.replace(r"[\s-]+", "_", regex=True)
+    bad = sorted(set(norm[(norm != "") & ~norm.isin(LABEL_ALIASES)]))
+    if bad:
+        raise ValueError(f"{path}: unknown label(s) {bad}; use real, not_event or unsure")
+    out = df.assign(label=norm.map(LABEL_ALIASES))
+    return out[out["label"].notna() & (norm != "")][["lang", "topic", "label"]].reset_index(drop=True)
+
+
+def consolidate(a: pd.DataFrame, b: pd.DataFrame) -> pd.DataFrame:
+    """Two labelers' answers -> one label per topic: the shared label if they agree, otherwise unsure."""
+    ka, kb = set(zip(a["lang"], a["topic"], strict=True)), set(zip(b["lang"], b["topic"], strict=True))
+    if ka != kb:
+        raise ValueError("the two label files do not contain the same labeled topics")
+    merged = a.merge(b, on=["lang", "topic"], suffixes=("_a", "_b"))
+    merged["label"] = merged["label_a"].where(merged["label_a"] == merged["label_b"], "unsure")
+    return merged[["lang", "topic", "label"]].sort_values(["lang", "topic"]).reset_index(drop=True)
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95 percent Wilson score interval for k successes in n trials."""
+    if n == 0:
+        return (0.0, 0.0)
+    p = k / n
+    centre = p + z * z / (2 * n)
+    half = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    denom = 1 + z * z / n
+    return (float((centre - half) / denom), float((centre + half) / denom))
+
+
 def precision_from_labels(labels: pd.DataFrame, alerted: set[tuple[str, str]]) -> dict[str, Any]:
     """Precision over labeled alerts: real / (real + not). 'unsure' is reported but left out."""
     mine = labels[[(r.lang, r.topic) in alerted for r in labels.itertuples()]]
     real, notev, unsure = (int((mine["label"] == x).sum()) for x in ("real", "not", "unsure"))
-    return {"labeled": len(mine), "real": real, "not": notev, "unsure": unsure, "precision": _ratio(real, real + notev)}
+    lo, hi = wilson(real, real + notev)
+    return {"labeled": len(mine), "real": real, "not": notev, "unsure": unsure, "precision": _ratio(real, real + notev),
+            "ci95": [round(lo, 4), round(hi, 4)] if real + notev else None}
 
 
 # --------------------------------------------------------------------- compare
@@ -326,9 +371,10 @@ def render_markdown(res: dict[str, Any], run_id: str, lang: str, precision: dict
             [_pct(b["metrics"]["portal_match_rate"]) for b in bs]),
     ]
     if precision is not None:
+        ci = f", 95% CI {_pct(precision['ci95'][0])} to {_pct(precision['ci95'][1])}" if precision.get("ci95") else ""
         lines.append(row("Precision from labels",
-                         f"{_pct(precision['precision'])} ({precision['real']} real, {precision['not']} not, "
-                         f"{precision['unsure']} unsure of {precision['labeled']} labeled)", ["not labeled"] * len(bs)))
+                         f"{_pct(precision['precision'])} ({precision['real']} real, {precision['not']} not an event, "
+                         f"{precision['unsure']} unsure of {precision['labeled']} labeled{ci})", ["not labeled"] * len(bs)))
     ce = res["ceiling"]
     tr = res["title_resolution"]
     verdict = "A baseline threshold lands within 10% of WikiPulse's volume." if res["volume_matched_within_10_percent"] else (
@@ -378,7 +424,9 @@ def main() -> None:
     p.add_argument("--start", required=True, type=date.fromisoformat)
     p.add_argument("--end", required=True, type=date.fromisoformat, help="last day, inclusive")
     p.add_argument("--lang", default="en")
-    p.add_argument("--labels", type=Path, help="CSV with columns lang,topic,label (real|not|unsure)")
+    p.add_argument("--labels", type=Path, nargs="+", metavar="CSV",
+                   help="labeled alerts: one CSV, or both labelers' CSVs (agree -> that label, else unsure); "
+                        "columns lang,topic,label with label real, not_event or unsure")
     p.add_argument("--out", type=Path, default=Path("docs/results.md"))
     args = p.parse_args()
 
@@ -398,7 +446,10 @@ def main() -> None:
     precision = None
     if args.labels:
         alerted = {(args.lang, t) for t in windows["topic"]}
-        precision = precision_from_labels(pd.read_csv(args.labels), alerted)
+        if len(args.labels) > 2:
+            p.error("--labels takes one CSV, or two (one per labeler)")
+        labels = read_labels(args.labels[0]) if len(args.labels) == 1 else consolidate(*(read_labels(x) for x in args.labels))
+        precision = precision_from_labels(labels, alerted)
         res["precision_from_labels"] = precision
     out_json = Path("docs/results") / f"{args.run_id}_{args.start}_{args.end}.json"
     out_json.parent.mkdir(parents=True, exist_ok=True)
