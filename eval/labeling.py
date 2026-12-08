@@ -2,13 +2,18 @@
 
   python -m eval.labeling export --n 100 --seed 7 --out labels_template.csv
   python -m eval.labeling import --a neha.csv --b partner.csv
+  python -m eval.labeling import --a neha.csv --b partner.csv --drop-unsure
 
 Export samples one row per (lang, topic), using the topic's FIRST alert in the run
 (first window in [--start, --end), UTC). Labels: real, not_event, unsure.
 
-Import rules: a topic's final label is the shared label if both agree, otherwise
+Default import rule: a topic's final label is the shared label if both agree, otherwise
 "unsure". Precision = real / (real + not_event), "unsure" excluded, with a 95% Wilson
 interval. Agreement and Cohen's kappa use all rows.
+
+With --drop-unsure: rows where either labeler answered "unsure" are dropped first.
+Agreement and kappa are computed on the remaining rows. A topic counts as real only if
+both labelers said real; a real/not_event conflict counts as not_event.
 """
 from __future__ import annotations
 
@@ -22,6 +27,12 @@ from urllib.parse import quote
 
 LABELS = ("real", "not_event", "unsure")
 FIELDS = ["topic", "lang", "url", "first_window", "score", "label", "notes"]
+
+RULE_DEFAULT = "final label = shared label, else unsure; unsure excluded from precision"
+RULE_DROP_UNSURE = (
+    "rows where either labeler said unsure are dropped; "
+    "a real/not_event conflict counts as not_event"
+)
 
 
 def first_alerts(alerts: list[dict], start: str, end: str) -> list[dict]:
@@ -45,8 +56,13 @@ def article_url(lang: str, topic: str) -> str:
 
 def to_row(a: dict) -> dict:
     return {
-        "topic": a["topic"], "lang": a["lang"], "url": article_url(a["lang"], a["topic"]),
-        "first_window": a["window_start"], "score": a["score"], "label": "", "notes": "",
+        "topic": a["topic"],
+        "lang": a["lang"],
+        "url": article_url(a["lang"], a["topic"]),
+        "first_window": a["window_start"],
+        "score": a["score"],
+        "label": "",
+        "notes": "",
     }
 
 
@@ -84,13 +100,24 @@ def final_labels(a: list[str], b: list[str]) -> list[str]:
     return [x if x == y else "unsure" for x, y in zip(a, b)]
 
 
+def drop_unsure_pairs(a: list[str], b: list[str]) -> tuple[list[str], list[str]]:
+    """Keep only rows where neither labeler answered unsure."""
+    kept = [(x, y) for x, y in zip(a, b) if x != "unsure" and y != "unsure"]
+    return [x for x, _ in kept], [y for _, y in kept]
+
+
 def precision(labels: list[str]) -> dict:
     real = labels.count("real")
     judged = real + labels.count("not_event")
     lo, hi = wilson(real, judged)
-    return {"real": real, "not_event": labels.count("not_event"),
-            "unsure": labels.count("unsure"), "judged": judged,
-            "precision": real / judged if judged else 0.0, "ci95": [lo, hi]}
+    return {
+        "real": real,
+        "not_event": labels.count("not_event"),
+        "unsure": labels.count("unsure"),
+        "judged": judged,
+        "precision": real / judged if judged else 0.0,
+        "ci95": [lo, hi],
+    }
 
 
 def read_labels(path: str) -> dict[tuple[str, str], str]:
@@ -120,9 +147,20 @@ def cmd_import(args: argparse.Namespace) -> None:
         raise SystemExit("the two files do not contain the same topics")
     keys = sorted(a)
     la, lb = [a[k] for k in keys], [b[k] for k in keys]
-    result = {"n": len(keys), "agreement": agreement(la, lb), "kappa": cohen_kappa(la, lb),
-              **precision(final_labels(la, lb)),
-              "rule": "final label = shared label, else unsure; unsure excluded from precision"}
+    if args.drop_unsure:
+        la, lb = drop_unsure_pairs(la, lb)
+        finals = [x if x == y else "not_event" for x, y in zip(la, lb)]
+        rule = RULE_DROP_UNSURE
+    else:
+        finals = final_labels(la, lb)
+        rule = RULE_DEFAULT
+    result = {
+        "n": len(la),
+        "agreement": agreement(la, lb),
+        "kappa": cohen_kappa(la, lb),
+        **precision(finals),
+        "rule": rule,
+    }
     print(json.dumps(result, indent=2))
     if args.out:
         with open(args.out, "w", encoding="utf-8") as f:
@@ -146,6 +184,7 @@ def main() -> None:
     i = sub.add_parser("import")
     i.add_argument("--a", required=True)
     i.add_argument("--b", required=True)
+    i.add_argument("--drop-unsure", action="store_true")
     i.add_argument("--out", default=None)
     i.set_defaults(fn=cmd_import)
     args = p.parse_args()
