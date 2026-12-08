@@ -4,6 +4,7 @@ from eval.labeling import (
     agreement,
     article_url,
     cohen_kappa,
+    drop_unsure_pairs,
     final_labels,
     first_alerts,
     normalize_label,
@@ -19,8 +20,10 @@ def alert(topic, ws, lang="en"):
 
 def test_first_alerts_keeps_earliest_and_filters_range():
     alerts = [
-        alert("A", "2026-12-02T10:00:00Z"), alert("A", "2026-12-01T09:00:00Z"),
-        alert("B", "2026-11-30T05:00:00Z"), alert("B", "2026-12-02T05:00:00Z"),  # first is Nov 30
+        alert("A", "2026-12-02T10:00:00Z"),
+        alert("A", "2026-12-01T09:00:00Z"),
+        alert("B", "2026-11-30T05:00:00Z"),
+        alert("B", "2026-12-02T05:00:00Z"),  # first alert is Nov 30
         alert("C", "2026-12-05T00:00:00Z"),  # end is exclusive
     ]
     out = first_alerts(alerts, "2026-12-01T00:00:00Z", "2026-12-05T00:00:00Z")
@@ -70,3 +73,12 @@ def test_final_labels_and_precision_exclude_unsure():
     assert final == ["real", "unsure", "not_event", "unsure"]
     p = precision(final)
     assert p["judged"] == 2 and p["precision"] == 0.5
+
+
+def test_drop_unsure_pairs():
+    a = ["real", "not_event", "not_event", "real"]
+    b = ["real", "unsure", "not_event", "not_event"]
+    assert drop_unsure_pairs(a, b) == (
+        ["real", "not_event", "real"],
+        ["real", "not_event", "not_event"],
+    )
