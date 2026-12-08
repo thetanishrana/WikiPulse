@@ -48,7 +48,7 @@ detection:
   min_unique_users: 3
   min_score: 4.0
   min_std: 1.0
-  ignore_revert_edits: false      # true: do not count revert-like edits (undo, rollback, vandalism cleanup); see common/reverts.py
+  ignore_revert_edits: true       # do not count revert-like edits (undo, rollback, vandalism cleanup); see common/reverts.py. On for the live run since 2026-12-08T15:50Z; earlier alerts counted them
   watermark_minutes: 10           # events later than this are dropped from windows
   trigger_seconds: 30
   kafka_api_timeout_seconds: 300  # how long a Kafka read may stall before the task fails (Kafka default: 60)
