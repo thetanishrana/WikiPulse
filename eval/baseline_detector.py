@@ -45,7 +45,7 @@ def alerts_at(counts: pd.DataFrame, events: pd.DataFrame, n: int) -> pd.DataFram
         fire.append(pd.Timestamp(inside[n - 1], tz="UTC"))
     out = hot[["topic", "window_start"]].copy()
     out["window_end"] = out["window_start"] + pd.Timedelta(minutes=WINDOW_MIN)
-    out["first_edit"], out["fire_time"] = first, fire
+    out["first_edit"], out["fire_time"] = pd.to_datetime(first, utc=True), pd.to_datetime(fire, utc=True)  # aware even when empty
     return out
 
 

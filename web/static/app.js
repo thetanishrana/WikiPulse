@@ -216,6 +216,13 @@
     const age = Math.max(0, Math.round((performance.now() - state.receivedAt) / 1000));
     if (state.error) { live.dataset.state = 'error'; text.textContent = `Connection lost · data from ${age < 90 ? `${age} s` : `${Math.round(age / 60)} min`} ago`; return; }
     if (!state.data.live) { live.dataset.state = 'replay'; text.textContent = `Replay · ${state.data.run}`; return; }
+    // A live run alerts every few minutes. A long silence means the pipeline may be down, not that the world is quiet.
+    const silent = state.data.lastAlert ? ageMs(state.data.lastAlert) > state.data.staleMinutes * 60000 : state.data.alertWindows === 0;
+    if (silent) {
+      live.dataset.state = 'stale';
+      text.textContent = state.data.lastAlert ? `No alerts for ${ago(ageMs(state.data.lastAlert)).replace(' ago', '')} · pipeline may be down` : 'No alerts yet · pipeline may be down';
+      return;
+    }
     live.dataset.state = age > 60 ? 'stale' : 'live';
     text.textContent = `Live · updated ${age < 5 ? 'just now' : `${age} s ago`} · ${state.data.alertWindows} alerts in 24 h`;
   }

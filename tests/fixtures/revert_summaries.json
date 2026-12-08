@@ -46,5 +46,9 @@
  ["ja", "Reverted edits by Example", false],
  ["it", "Annullata la modifica di Esempio", false],
  ["en", "Undid revision 1 by A (talk)", true],
- ["fr", null, false]
+ ["fr", null, false],
+ ["fr", "Annulation de 2 modifications à partir de la version 123 de Exemple", true],
+ ["fr", "Annulation de 12 modifications de 203.0.113.9", true],
+ ["fr", "Annulation de la rencontre prévue", false],
+ ["fr", "Annulation du match de ce soir", false]
 ]

@@ -78,6 +78,17 @@ def test_results_are_cached_for_a_few_seconds_then_recomputed():
     assert len(src.calls) == 3
 
 
+def test_a_different_limit_is_a_different_cache_entry():
+    client = _client(clock=lambda: 100.0, cache_seconds=5.0)[0]
+    assert len(client.get("/api/stories?limit=1").json()["stories"]) == 1
+    assert len(client.get("/api/stories?limit=100").json()["stories"]) == 2     # not the cached one-story answer
+
+
+def test_the_page_is_told_how_long_a_silence_means_trouble():
+    body = _client(stale_minutes=30.0)[0].get("/api/stories").json()
+    assert body["staleMinutes"] == 30.0 and _client()[0].get("/api/stories").json()["staleMinutes"] == 45.0
+
+
 def test_the_page_and_assets_are_served_with_security_headers():
     client = _client()[0]
     for path, kind in [("/", "text/html"), ("/static/app.js", "javascript"), ("/static/app.css", "text/css")]:

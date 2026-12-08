@@ -282,3 +282,29 @@ def test_precision_appears_in_the_report_with_its_interval(tmp_path):
     res = compare(GT, CANON, WINDOWS, EVENTS, [D1], DET)
     text = render_markdown(res, "live", "en", p)
     assert "Precision from labels | 66.7% (2 real, 1 not an event, 0 unsure of 3 labeled, 95% CI" in text
+
+
+def test_ignoring_reverts_replays_fire_time_without_them_but_still_counts_every_edit_elsewhere():
+    # "Quake": 3 revert edits then 3 ordinary edits, one per second. With reverts counted the window fires at the
+    # fifth edit (10:00:04); the detector with reverts ignored sees only the 3 ordinary edits and the window never fires.
+    summaries = ["Undid revision 1", "Reverted edits by x", "rv vandalism", "Added a source", "Fixed a date", "Added a photo"]
+    ev = _events([("Quake", ts(1, 10, 0, i), f"u{i}", False) for i in range(6)])
+    ev["lang"] = "en"
+    ev["text"] = ev["user"].map(lambda u: summaries[int(u[1:])])
+    wins = _windows([("Quake", ts(1, 10, 0))])
+    gt = _gt([(D1, "Quake", "An earthquake strikes")])
+    counted = compare(gt, {"Quake": "Quake"}, wins, ev, [D1], DET)
+    ignored = compare(gt, {"Quake": "Quake"}, wins, ev, [D1], DET, ignore_reverts=True)
+    assert counted["wikipulse"]["delay_minutes_all"]["n"] == 1 and counted["ignore_reverts"] is False
+    assert ignored["wikipulse"]["delay_minutes_all"]["n"] == 0 and ignored["ignore_reverts"] is True
+    assert ignored["wikipulse"]["detectable_articles"] == counted["wikipulse"]["detectable_articles"] == 1   # still sees every edit
+    assert "were not counted by the detector" in render_markdown(ignored, "live", "en", None)
+    assert "were not counted by the detector" not in render_markdown(counted, "live", "en", None)
+
+
+def test_the_report_still_renders_when_there_were_no_wikipulse_alerts():
+    none = pd.DataFrame({"topic": pd.Series([], dtype=object), "window_start": pd.to_datetime([], utc=True),
+                         "window_end": pd.to_datetime([], utc=True), "baseline_mean": pd.Series([], dtype=float),
+                         "baseline_std": pd.Series([], dtype=float)})
+    res = compare(_gt([(D1, "Quake", "x")]), {"Quake": "Quake"}, none, EVENTS, [D1], DET)
+    assert "Edit-count baseline" in render_markdown(res, "live", "en", None)

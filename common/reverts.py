@@ -24,7 +24,7 @@ PATTERNS: dict[str, str] = {
     "en": r"\brevert(?:ed|ing|s)?\b|\bundid\b|\bundo(?:ing|ne)?\b|\brvv?\b|\brollback\b|\bvandal",
     "de": r"rückgängig|zurückgesetzt|\brevert|\bvandal|\brv\b",
     "es": r"\brevert|deshech[ao]|deshice|\bvandal|\brv\b",
-    "fr": r"\brévoc|\brevoc|\brevert|\bvandal|\brv\b|annulation d(?:e la|es) modifications?|annuler la modification",
+    "fr": r"\brévoc|\brevoc|\brevert|\bvandal|\brv\b|annulation d(?:e la|es|e \d+) modifications?|annuler la modification",
 }
 _COMPILED = {lang: re.compile(pat, re.IGNORECASE) for lang, pat in PATTERNS.items()}
 
