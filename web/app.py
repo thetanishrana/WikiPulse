@@ -70,11 +70,12 @@ def create_app(
     languages: list[str],
     default_run: str = "live",
     cache_seconds: float = 5.0,
+    stale_minutes: float = 45.0,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     clock: Callable[[], float] = time.monotonic,
 ) -> FastAPI:
     app = FastAPI(title="WikiPulse", docs_url=None, redoc_url=None, openapi_url=None)
-    cache: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
+    cache: dict[tuple[str, int, int], tuple[float, dict[str, Any]]] = {}
 
     @app.middleware("http")
     async def headers(request: Request, call_next):
@@ -93,7 +94,7 @@ def create_app(
         run: Annotated[str, Query(pattern=RUN_PATTERN)] = default_run,
         limit: Annotated[int, Query(ge=1, le=200)] = 100,
     ) -> JSONResponse:
-        key = (run, hours)
+        key = (run, hours, limit)
         hit = cache.get(key)
         if hit and clock() - hit[0] < cache_seconds:
             return JSONResponse(hit[1], headers={"Cache-Control": "no-store"})
@@ -104,11 +105,14 @@ def create_app(
             "run": run,
             "live": run == default_run,
             "hours": hours,
+            "staleMinutes": stale_minutes,
             "languages": languages,
             "alertWindows": len(alerts),
             "lastAlert": _iso(alerts["window_end"].max()) if len(alerts) else None,
             "stories": story_payload(alerts, moment, limit) if len(alerts) else [],
         }
+        for k in [k for k, (t, _) in cache.items() if clock() - t >= cache_seconds]:
+            del cache[k]                       # the cache never holds more than a few seconds of entries
         cache[key] = (clock(), body)
         return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
@@ -134,7 +138,8 @@ def main() -> None:
     p.add_argument("--port", type=int, default=web["port"])
     args = p.parse_args()
     langs = list(cfg["sources"]["wikipedia"]["languages"])
-    uvicorn.run(create_app(mongo_source(cfg), languages=langs, default_run=web["run"], cache_seconds=web["cache_seconds"]),
+    uvicorn.run(create_app(mongo_source(cfg), languages=langs, default_run=web["run"], cache_seconds=web["cache_seconds"],
+                              stale_minutes=web["stale_alert_minutes"]),
                 host=args.host, port=args.port, log_level="warning")
 
 

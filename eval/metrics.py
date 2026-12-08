@@ -28,6 +28,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from common.reverts import drop_reverts
 from eval import baseline_detector as bd
 
 # Alerts before this moment used the default baseline; later ones used the learned baselines.
@@ -41,15 +42,19 @@ def daterange(start: date, end: date) -> list[date]:
 # ------------------------------------------------------------------ loading
 
 
-def load_events(root: Path | str, lang: str, start: date, end: date) -> pd.DataFrame:
+def load_events(root: Path | str, lang: str, start: date, end: date, with_text: bool = False) -> pd.DataFrame:
+    """Archive edits for one language, deduplicated. `with_text` adds `lang` and the edit summary (`text`),
+    which is only needed to tell which edits are revert-like (see common/reverts.py)."""
     import pyarrow.dataset as ds
 
     days = [d.isoformat() for d in daterange(start, end)]
     table = ds.dataset(root, format="parquet", partitioning="hive").to_table(
         filter=(ds.field("lang") == lang) & ds.field("date").isin(days),
-        columns=["event_id", "topic", "event_time", "user", "is_bot"],
+        columns=["event_id", "topic", "event_time", "user", "is_bot", *(["text"] if with_text else [])],
     )
     df = table.to_pandas().drop_duplicates("event_id")
+    if with_text:
+        df["lang"] = lang
     df["ts"] = pd.to_datetime(df["event_time"], utc=True)
     return df.drop(columns=["event_id", "event_time"]).sort_values(["topic", "ts", "user"], kind="stable").reset_index(drop=True)
 
@@ -109,7 +114,8 @@ def add_fire_times(windows: pd.DataFrame, events: pd.DataFrame, det: dict[str, A
                 break
         fire.append(fired)
     out = windows.copy()
-    out["first_edit"], out["fire_time"] = first, fire
+    # utc=True keeps both columns timezone-aware even when nothing fired (an all-NaT list would be naive).
+    out["first_edit"], out["fire_time"] = pd.to_datetime(first, utc=True), pd.to_datetime(fire, utc=True)
     return out
 
 
@@ -291,13 +297,19 @@ def compare(
     days: list[date],
     det: dict[str, Any],
     all_language_docs: list[dict[str, Any]] | None = None,
+    ignore_reverts: bool = False,
 ) -> dict[str, Any]:
     """WikiPulse and the edit-count baseline on the same days, at matched alert volume.
+
+    `ignore_reverts` says the WikiPulse alerts were made with `detection.ignore_revert_edits` on. Their fire
+    times are then replayed without revert-like edits, as the detector counted them (`events` needs `lang`
+    and `text`). Everything else, including the edit-count baseline and "detectable", still sees every edit.
 
     Whole-number thresholds change the baseline's volume in big steps, so when no threshold lands within
     10 percent of WikiPulse's volume, the neighbour on the other side of the target is reported too.
     """
-    ours = evaluate(gt, canon, add_fire_times(wikipulse_windows, events, det), events, days)
+    fire_events = drop_reverts(events) if ignore_reverts else events
+    ours = evaluate(gt, canon, add_fire_times(wikipulse_windows, fire_events, det), events, days)
     target = ours["alert_topic_days"]
     counts = bd.window_counts(events)
     n, achieved = bd.pick_threshold(counts, target, days)
@@ -317,6 +329,7 @@ def compare(
     resolved = sum(1 for v in canon.values() if v)
     return {
         "wikipulse": ours,
+        "ignore_reverts": ignore_reverts,
         "baselines": baselines,
         "ceiling": ceiling(gt, canon, events, days),
         "volume_by_language": volume_by_language(all_language_docs or [], days),
@@ -342,7 +355,9 @@ def render_markdown(res: dict[str, Any], run_id: str, lang: str, precision: dict
     a = res["wikipulse"]
     bs = res["baselines"]
     days = a["days"]
-    heads = " | ".join(f"Edit-count baseline, {b['threshold_edits']}+ edits ({b['volume_gap'] * 100:+.0f}% volume)" for b in bs)
+    heads = " | ".join(
+        f"Edit-count baseline, {b['threshold_edits']}+ edits"
+        + (f" ({b['volume_gap'] * 100:+.0f}% volume)" if b["volume_gap"] is not None else "") for b in bs)
     rule = "|---|---|" + "---|" * len(bs)
 
     def row(label: str, ours: str, theirs: list[str]) -> str:
@@ -355,6 +370,8 @@ def render_markdown(res: dict[str, Any], run_id: str, lang: str, precision: dict
          "Regenerate with `python -m eval.metrics` (see the module docstring for the exact command and definitions)."),
         "",
         f"Alerts before {BASELINE_SWITCH} used the default baseline; later alerts used the learned baselines.",
+        *(["", "Revert-like edits (undo, rollback, vandalism cleanup) were not counted by the detector, and delay is replayed the same way."]
+          if res.get("ignore_reverts") else []),
         "",
         f"| Measure | WikiPulse | {heads} |",
         rule,
@@ -427,6 +444,8 @@ def main() -> None:
     p.add_argument("--labels", type=Path, nargs="+", metavar="CSV",
                    help="labeled alerts: one CSV, or both labelers' CSVs (agree -> that label, else unsure); "
                         "columns lang,topic,label with label real, not_event or unsure")
+    p.add_argument("--ignore-reverts", action="store_true",
+                   help="the run's alerts were made with detection.ignore_revert_edits on: replay delay without revert-like edits")
     p.add_argument("--out", type=Path, default=Path("docs/results.md"))
     args = p.parse_args()
 
@@ -434,14 +453,15 @@ def main() -> None:
     db = MongoClient(cfg["mongo"]["uri"])[cfg["mongo"]["database"]]
     gt = load_ground_truth(Path(cfg["portal"]["output_dir"]) / "part-0.parquet", args.start, args.end + timedelta(days=1), args.lang)
     # One extra day: recall counts alerts on the day after the portal date, for both detectors alike.
-    events = load_events(cfg["archiver"]["output_dir"], args.lang, args.start, args.end + timedelta(days=1))
+    events = load_events(cfg["archiver"]["output_dir"], args.lang, args.start, args.end + timedelta(days=1),
+                         with_text=args.ignore_reverts)
     docs = list(db[cfg["mongo"]["alerts_collection"]].find({"run_id": args.run_id}, {"_id": 0}))
     windows = windows_from_alerts(docs, args.lang)
     windows = windows[windows["window_start"] < pd.Timestamp(args.end + timedelta(days=2), tz="UTC")]
 
     client = WikidataClient(cfg, get_user_agent(cfg), cache=MongoCache(db[cfg["wikidata"]["cache_collection"]]))
     canon = resolve_titles(list(gt["title"]), lambda ts: client.canonical_titles(args.lang, ts))
-    res = compare(gt, canon, windows, events, days, cfg["detection"], all_language_docs=docs)
+    res = compare(gt, canon, windows, events, days, cfg["detection"], all_language_docs=docs, ignore_reverts=args.ignore_reverts)
 
     precision = None
     if args.labels:
