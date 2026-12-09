@@ -46,6 +46,9 @@ docker compose logs -f collector
 docker compose down            # stop (data volumes are kept)
 ```
 
+Live demo: `scripts/demo_replay.sh` replays a recorded hour at 60x into a separate run shown at
+http://localhost:8000/?run=demo, with no internet needed. Start, stop, recovery and network failures: [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
+
 Kafka and MongoDB listen on `127.0.0.1` only and have no authentication. Do not publish them.
 The app containers run as uid 1000; on Linux, `./data` must be writable by that user (`chown -R 1000 data`).
 
@@ -67,7 +70,7 @@ scripts/daily.sh                                                     # all of th
 
 The detector reads baselines at startup, so restart it after regenerating them (the refresh script does).
 
-To stop counting revert-like edits (undo, rollback, vandalism cleanup; see `common/reverts.py`), set `detection.ignore_revert_edits: true` in `config.yaml` and restart the detector. It is off by default. `python -m eval.sweep grid --start D --end D --ignore-reverts` shows what it would do to alert volume, recall and delay, and `python -m eval.sweep check --day D --ignore-reverts` confirms the sweep still matches the Spark job with it on. For a run made with it on, pass `--ignore-reverts` to `python -m eval.metrics` too, so delay is replayed the way the detector counted.
+To stop counting revert-like edits (undo, rollback, vandalism cleanup; see `common/reverts.py`), set `detection.ignore_revert_edits: true` in `config.yaml` and restart the detector. It is on in `config.yaml` (the live run since 2026-12-08); set it to `false` to count them again. `python -m eval.sweep grid --start D --end D --ignore-reverts` shows what it would do to alert volume, recall and delay, and `python -m eval.sweep check --day D --ignore-reverts` confirms the sweep still matches the Spark job with it on. For a run made with it on, pass `--ignore-reverts` to `python -m eval.metrics` too, so delay is replayed the way the detector counted.
 
 ## Develop
 

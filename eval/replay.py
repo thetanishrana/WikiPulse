@@ -11,6 +11,10 @@ mixes with live events; point the job at it with `python -m streaming.detect --e
 events.replay --starting-offsets earliest --run-id <name>`. Pass `--topic events.text` to replay
 into the live topic instead.
 
+--shift-to-now moves every event time forward so the replayed range ends just before the moment the replay
+starts (used by scripts/demo_replay.sh, so a recorded hour shows up as fresh stories on the web page). The
+shift is a whole number of window slides, so events fall into the same windows and produce the same alerts.
+
 Run: python -m eval.replay --start 2026-11-01 --end 2026-11-08
 """
 from __future__ import annotations
@@ -20,7 +24,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Iterable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -79,6 +83,20 @@ def iter_events(
             yield {f: r.get(f) for f in EVENT_FIELDS}
 
 
+def shift_times(events: Iterable[dict[str, Any]], delta: timedelta) -> Iterator[dict[str, Any]]:
+    """The same events with `event_time` moved by `delta` (ingest_time is left as recorded)."""
+    for ev in events:
+        ts = datetime.fromisoformat(ev["event_time"]) + delta
+        yield {**ev, "event_time": ts.astimezone(UTC).strftime(ISO_FMT)}
+
+
+def shift_to_now(end: str, now: datetime, step_minutes: int) -> timedelta:
+    """The largest whole number of `step_minutes` that moves `end` to at most `now`."""
+    gap = now - datetime.fromisoformat(parse_bound(end))
+    step = timedelta(minutes=step_minutes)
+    return (gap // step) * step
+
+
 def replay(
     events: Iterable[dict[str, Any]],
     sink: Sink,
@@ -122,13 +140,21 @@ def main() -> None:
     p.add_argument("--source", action="append", help="repeatable; default all")
     p.add_argument("--speed", type=float, default=0.0, help="0 = as fast as possible")
     p.add_argument("--topic", default=cfg["kafka"]["topics"]["replay"], help="Kafka topic to write")
+    p.add_argument("--shift-to-now", action="store_true",
+                   help="move event times so the range ends just before now (needs --end; for demos)")
     args = p.parse_args()
+    if args.shift_to_now and not args.end:
+        p.error("--shift-to-now needs --end")
 
     live_topic = cfg["kafka"]["topics"]["events"]
     if args.topic == live_topic:
         log.warning("replaying into the live topic %s; replayed and live events will mix", live_topic)
     sink = KafkaSink(cfg["kafka"]["bootstrap_servers"])
     events = iter_events(args.input, start=args.start, end=args.end, langs=args.lang, sources=args.source)
+    if args.shift_to_now:
+        delta = shift_to_now(args.end, datetime.now(UTC), int(cfg["detection"]["slide_minutes"]))
+        log.info("shifting event times by %s", delta)
+        events = shift_times(events, delta)
     try:
         sent = replay(events, sink, args.topic, speed=args.speed)
     finally:

@@ -149,6 +149,7 @@ def run(
     events_topic: str | None = None,
     baselines_path: str | None = None,
     enrich: bool = True,
+    trigger_seconds: float | None = None,
 ) -> None:
     from streaming.sinks import AlertSink
 
@@ -184,9 +185,10 @@ def run(
         windows.writeStream.outputMode("update")
         .foreachBatch(process)
         .option("checkpointLocation", f"{det['checkpoint_dir']}/{run_id}")
-        .trigger(processingTime=f"{det['trigger_seconds']} seconds")
+        .trigger(processingTime=f"{trigger_seconds or det['trigger_seconds']} seconds")
         .start()
     )
+    log.info("query started (run %s)", run_id)  # scripts/demo_replay.sh waits for this line
     # As PID 1 in Docker, Python ignores SIGTERM unless told otherwise. The handler only sets a
     # flag; the main thread stops the query itself (calling Spark from a handler would reuse the
     # py4j connection that awaitTermination is blocked on).
@@ -216,6 +218,7 @@ def main() -> None:
     p.add_argument("--events-topic", help="override the input topic (e.g. a separate replay topic)")
     p.add_argument("--baselines-path", help='baselines Parquet dir, or "none" for the default baseline')
     p.add_argument("--no-wikidata", action="store_true", help="skip the Wikidata lookup (use for fast replays)")
+    p.add_argument("--trigger-seconds", type=float, help="micro-batch interval (default: config; the demo uses 5)")
     args = p.parse_args()
     run(
         load_config(),
@@ -224,6 +227,7 @@ def main() -> None:
         events_topic=args.events_topic,
         baselines_path=args.baselines_path,
         enrich=not args.no_wikidata,
+        trigger_seconds=args.trigger_seconds,
     )
 
 
