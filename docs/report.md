@@ -18,7 +18,7 @@ What exists and works end to end:
 - A privacy-conscious schema (usernames are salted SHA-256 hashes) and a documented contract (`docs/CONTRACTS.md`).
 
 What the evidence says about quality (honest reading):
-- **Recall against the Current Events portal is very low**: 0.7% of 441 portal articles (1.8% of the 164 "detectable" ones) on the 6-day live run. This is above, but in the same range as, a simple edit-count baseline (0.4% / 1.2%).
+- **Recall against the Current Events portal is very low**: 0.7% of 441 portal articles (1.8% of the 169 "detectable" ones) on the 6-day live run. This is above, but in the same range as, a simple edit-count baseline (0.4% / 1.2%).
 - **Delay is short** when it fires: median 6.4 min, 90th percentile 11.9 min from the first edit in the window (n=607 alerts).
 - **Precision is low**: in a 100-alert hand-labeled sample, 30 alerts were dropped because at least one labeler said unsure. Of the 70 remaining, 13 were judged real events and 57 not events, giving 18.6% precision (95% CI 11.2% to 29.2%). Labeler agreement on those 70 was 0.86 (Cohen's kappa 0.63). This is the unfiltered detector. Replaying Dec 1 to 5 with the revert filter that live has used since 2026-12-08, 64% of the kept alerts (18 of 28) were real on one labeler's labels and 73% (11 of 15) under the two-labeler rule. The intervals are wide (about 39% to 89%) and the sample is Dec 1 to 4 (Section 6.3).
 - **Alert volume is high** (about 101 English alert topics per day on the live run) because the config was tuned for sensitivity, and revert-like edits inflated it. Ignoring them cut the sweep's volume from 132.6 to 41.8 topics per day at the same recall.
@@ -183,7 +183,7 @@ The baseline alerts when an English topic has at least N edits in 15 minutes. No
 |---|---|---|---|
 | Alert topics per day | 101.2 | 125.2 | 87.2 |
 | Recall, all portal articles | 0.7% (441 articles) | 0.4% | 0.2% |
-| Recall, detectable articles | 1.8% (164 articles) | 1.2% | 0.6% |
+| Recall, detectable articles | 1.8% (169 articles) | 1.2% | 0.6% |
 | Delay, all alerts (median / p90) | 6.4 / 11.9 min (n=607) | 9.0 / 13.0 min (n=751) | 9.3 / 13.2 min (n=523) |
 | Delay, portal-confirmed alerts | 10.6 / 13.2 min (n=3) | 11.4 / 11.8 min (n=2) | 11.0 / 11.0 min (n=1) |
 | Alerts that are on the portal (lower bound of precision) | 1.7% | 0.4% | 0.4% |
@@ -198,7 +198,7 @@ Of the 441 portal articles, how many had a 15-minute window with at least *k* ed
 
 | k edits in 15 min | 1 | 3 | 5 | 8 | 10 | 15 |
 |---|---|---|---|---|---|---|
-| Articles | 164 (37.2%) | 32 (7.3%) | 10 (2.3%) | 2 (0.4%) | 1 (0.2%) | 1 (0.2%) |
+| Articles | 169 (38.3%) | 33 (7.5%) | 10 (2.3%) | 2 (0.4%) | 1 (0.2%) | 1 (0.2%) |
 
 With the production rule requiring 3 distinct editors, the upper bound for any detector that needs a burst of about 3 edits is roughly 7%, and WikiPulse is far below even that.
 
@@ -241,18 +241,18 @@ Reading: with reverts counted, current thresholds miss the 60-per-day target (13
 
 Insight JSON and figures for 2026-12-01 to 2026-12-06 (`docs/results/insights_*_live_2026-12-01_2026-12-06.json`, `docs/figures/insight_*.png`) are summarized in Section 7, and the tests for `eval/insights.py` are described in Section 4. Raw run files (`live_2026-12-01_2026-12-06.json`, sweep checks) are in `docs/results/`. The insights were regenerated on 2026-12-09 with `python -m eval.insights all --run-id live --start 2026-12-01 --end 2026-12-06`; the categories file now has `titles_resolved: true`, consistent with the 482 of 482 portal titles in 6.1.
 
-Note on date ranges: Section 6.1 and the insights in Section 7 use the same 6 days (2026-12-01 to 2026-12-06), but their counts do not match yet. Section 6.1 counts 441 portal articles and 3 alerted ones; the regenerated categories insight counts 304 portal articles and 1 alerted one, and its alert files hold 1,833 alert windows across all languages against 1,863 English windows in 6.1's per-day table. The two were evidently computed from different states of the data, and this report does not reconcile them, so Section 7 quotes its own file's figures and Section 6.1 quotes its own. The sweeps use 5 days (2026-11-30 to 2026-12-04) and do not resolve redirects, and the labeled alerts are from Dec 1 to 4, so those numbers are not directly comparable with the rest.
+Note on date ranges: Section 6.1 and the insights in Section 7 use the same 6 days (2026-12-01 to 2026-12-06), the same alerts and the same 441 portal articles (3 alerted), so their counts agree. The sweeps use 5 days (2026-11-30 to 2026-12-04) and do not resolve redirects, and the labeled alerts are from Dec 1 to 4, so those numbers are not directly comparable with the rest. The insights were regenerated on 2026-12-09 from the live archive and MongoDB (`python -m eval.insights all --run-id live --start 2026-12-01 --end 2026-12-06`).
 
 ---
 
 ## 7. Insights
 
-All from `docs/results/insights_*_live_2026-12-01_2026-12-06.json` (regenerated 2026-12-09) unless stated. Portal and alert counts here come from those files and differ from Section 6.1 (see the note under 6.5).
+All from `docs/results/insights_*_live_2026-12-01_2026-12-06.json` (regenerated 2026-12-09) unless stated. Portal and alert counts match Section 6.1.
 
-1. **Most notable events do not create bursts.** About 37% of portal articles had even one edit in a 15-minute window on their day, and only about 7% had three or more. Wikipedia edit bursts capture a narrow slice of what is newsworthy.
-2. **Where recall exists it is concentrated.** Of 304 portal articles in the 6-day insight run (ongoing-story labels excluded), 1 was alerted: a Law and crime article (77 articles in that category, median delay 10.07 min, n=1). The other nine categories had no alerts: Armed conflicts and attacks (78 articles), Politics and elections (45), International relations (26), Disasters and accidents (22), Sports (18), Science and technology (17), Business and economy (10), Health and environment (7), Arts and culture (4). With one alerted article, no category ordering can be drawn, and the analysis's own takeaway warns that this is anecdotal. Portal titles were resolved in this run (`titles_resolved: true`).
-3. **English leads, but the sample is tiny.** Only 2 topics alerted in two or more languages. English alerted first alone on both, with no ties; Spanish followed by a median 12.5 min (2 topics), French by 22.5 min (2 topics) and German by 65 min (1 topic). The authors note this also depends on each wiki's edit volume and on the default baseline.
-4. **Wikidata coverage limits cross-language and geographic analysis.** 1,808 of 1,833 alert windows carry a Wikidata ID. For country, only 373 of 600 alerted topics (62%) resolve to one, across 84 countries; among those, the United States leads with 128 topics (34%), followed by the United Kingdom (31, 8%), Canada (17), France (16), Spain (15), Germany (13) and India (12). The top three countries cover 47% of country-resolved topics.
+1. **Most notable events do not create bursts.** About 38% of portal articles had even one edit in a 15-minute window on their day, and only about 7.5% had three or more. Wikipedia edit bursts capture a narrow slice of what is newsworthy.
+2. **Where recall exists it is concentrated.** Of 441 portal articles in the 6-day insight run (ongoing-story labels excluded), 3 were alerted: 1 of 80 in Law and crime (median delay 10.07 min, n=1) and 2 of 124 in Armed conflicts and attacks (median 12.25 min, n=2). The other eight categories had no alerts: Politics and elections (71 articles), Sports (51), Disasters and accidents (40), International relations (26), Science and technology (17), Arts and culture (13), Business and economy (10), Health and environment (9). With three alerted articles no category ordering can be drawn, and the analysis's own takeaway warns that this is anecdotal. Portal titles were resolved in this run (`titles_resolved: true`).
+3. **English leads, but the sample is tiny.** Only 3 topics alerted in two or more languages. English alerted first alone on all three, with no ties; Spanish followed on 2 topics by a median 12.5 min, French on 2 by 22.5 min and German on 2 by 745 min (a median over two topics, so a single slow follower dominates it). The authors note this also depends on each wiki's edit volume and on the default baseline.
+4. **Wikidata coverage limits cross-language and geographic analysis.** 2,239 of 2,273 alert windows carry a Wikidata ID. For country, only 459 of 737 alerted topics (62%) resolve to one, across 94 countries; among those, the United States leads with 161 topics (35%), followed by the United Kingdom (38, 8%), Canada (20), France (19), Spain (17), India (16) and Germany (15). The top three countries cover 48% of country-resolved topics.
 5. **Reverts and maintenance are a large share of the noise.** Ignoring revert-like edits cut alert topics per day from 132.6 to 41.8 at the same thresholds (sweep). Tests and config already include a dedicated revert detector (`common/reverts.py`). The revert-filter replay in Section 6.3 gives the precision side of this: alerts the filter kept were real 64% of the time on one labeler's labels (18 of 28) and 73% under the two-labeler rule (11 of 15), versus about 19% to 25% without the filter, with wide intervals (about 39% to 89%) and a Dec 1 to 4 labeled sample.
 6. **Short delay is real.** When the detector fires, the median lag from the first edit in the window is 6.4 min and the 90th percentile 11.9 min, and the sweeps show delay is mostly set by window length. At 10 minutes the sweep medians are about 4 to 5 min at the looser settings. At 30 minutes they are mostly 12 to 15 min when reverts are counted (11.8 to 16.0 at min score 4 to 6) and reach about 19 to 21 min only at the strictest settings (min score 8 or more). With reverts ignored, as live now runs, they are 17.9 to 20.6 min at every setting tried (Section 6.4).
 7. **Labeler uncertainty is itself a result.** 30 of the 100 sampled alerts got an "unsure" from at least one labeler and were dropped, which shows that "is this a real event?" is ambiguous for many Wikipedia hot pages (ongoing stories, scheduled events, pages in the news for non-event reasons). On the 70 alerts both could judge, agreement was 0.86 (kappa 0.63).

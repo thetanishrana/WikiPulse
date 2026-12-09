@@ -39,7 +39,7 @@ If the slot is much shorter than the estimate, cut slides 4 (Why Wikipedia) and 
 - Market figures (slide 3) are external and marked as such in the report, with assumptions flagged.
 - The Bluesky collector (slide 10) does not exist in the repo; the deck says so.
 - The repo has no product screenshots. The story card on slide 6 is an illustrative rendering of a real alert; replace it with a screenshot of `http://localhost:8000/?run=demo` after `scripts/demo_replay.sh` if you want a live capture.
-- Report section 7 insight counts differ from section 6.1 (the report notes this); the deck uses section 6.1 for recall and section 7 only for the insights it labels.
+- Report sections 6.1 and 7 use the same 6 days, alerts and 441 portal articles (regenerated 2026-12-09), so their counts agree.
 
 ## Notes by slide
 
@@ -87,7 +87,7 @@ Architecture, left to right. A collector reads the Wikimedia stream, filters to 
 
 ### Slide 8: Results: recall and delay (about 0:42)
 
-Now the results: six days of live English data, scored against the Wikipedia Current Events portal. Against a plain edit-count baseline at similar alert volume, WikiPulse is ahead but in the same range: 0.7 percent recall on all 441 portal articles versus 0.4, and 1.8 percent versus 1.2 on the 164 detectable ones. When it fires, it is fast: median 6.4 minutes and 90th percentile 11.9, against 9.0 and 13.0 for the baseline. Delay for portal-confirmed alerts rests on only three alerts, so treat it as anecdotal. We will not dress this up: recall is very low.
+Now the results: six days of live English data, scored against the Wikipedia Current Events portal. Against a plain edit-count baseline at similar alert volume, WikiPulse is ahead but in the same range: 0.7 percent recall on all 441 portal articles versus 0.4, and 1.8 percent versus 1.2 on the 169 detectable ones. When it fires, it is fast: median 6.4 minutes and 90th percentile 11.9, against 9.0 and 13.0 for the baseline. Delay for portal-confirmed alerts rests on only three alerts, so treat it as anecdotal. We will not dress this up: recall is very low.
 
 *Sources: docs/report.md §6.1; docs/results.md*
 
@@ -105,7 +105,7 @@ The business value of the TextEvent contract is that a new stream costs one coll
 
 ### Slide 11: Insights and limitations (about 0:48)
 
-The key insight explains the low recall. Of 441 portal articles, 37 percent had even one edit in a 15-minute window on their day, and only about 7 percent had three or more. So any detector needing a three-edit burst has a ceiling near 7 percent, and most notable events simply do not create bursts. Other findings, all small-sample: English alerted first on both topics alerted in several languages, and among topics with a country, the United States leads at 34 percent. Limitations: five to six days of data, English-only recall, a curated English ground truth that undercounts real events, thin baselines, and category rankings that rest on a single alerted article.
+The key insight explains the low recall. Of 441 portal articles, 38 percent had even one edit in a 15-minute window on their day, and only about 7.5 percent had three or more. So any detector needing a three-edit burst has a ceiling near 7.5 percent, and most notable events simply do not create bursts. Other findings, all small-sample: English alerted first on all three topics alerted in several languages, and among topics with a country, the United States leads at 35 percent. Limitations: five to six days of data, English-only recall, a curated English ground truth that undercounts real events, thin baselines, and category rankings that rest on one to three alerted articles.
 
 *Sources: docs/report.md §6.2, §7, §8*
 
