@@ -16,7 +16,7 @@ Read first: [`docs/PLAN.md`](docs/PLAN.md) (scope and phases), [`docs/CONTRACTS.
 |---|---|
 | `ingest/` | Wikipedia stream -> Kafka (`wikipedia.py`), Kafka -> Parquet archive (`archiver.py`), daily file compaction (`compact.py`) |
 | `streaming/` | Spark job: windowed counts, spike scores, alerts to Kafka and MongoDB (`detect.py`); alert backfill (`enrich_alerts.py`) |
-| `batch/` | Baselines from the events archive (`baselines.py`); history dump conversion is not built yet |
+| `batch/` | Baselines from the events archive (`baselines.py`); MediaWiki history dump to Parquet (`history.py`, plus a Hadoop Streaming version in `mr/`); checks and benchmark (`history_check.py`, `history_bench.py`, results in `docs/benchmarks.md`) |
 | `eval/` | Replayer for backtests (`replay.py`), Current Events portal parser (`portal.py`); metrics are not built yet |
 | `web/` | The web page: live stories ranked by heat (FastAPI + plain HTML/CSS/JS), served on http://localhost:8000 |
 | `dashboard/` | Story grouping used by the web page (`stories.py`) and the earlier Streamlit app |
@@ -59,6 +59,9 @@ python -m streaming.detect --run-id my-run --events-topic events.replay --starti
 python -m dashboard.load_fixture                                     # sample alerts for the dashboard
 python -m eval.portal --start 2026-11-01 --end 2026-11-30            # Current Events portal -> data/ground_truth
 python -m batch.baselines --end 2026-12-01                           # normal activity per topic -> data/baselines
+python -m batch.history --input data/dumps/<file>.tsv.bz2 --lang de --start 2026-11-01 --end 2026-12-01   # history dump -> data/events_history
+python -m batch.history_check validate --events data/events_history                                         # validity and coverage
+python -m batch.history_bench --input data/dumps/<file>.tsv.bz2 --lang en                                   # Spark vs Hadoop Streaming (docs/benchmarks.md)
 python -m eval.metrics --run-id live --start 2026-12-01 --end 2026-12-04   # recall, delay, volume vs the edit-count baseline -> docs/results.md
 python -m streaming.enrich_alerts --run-id live                      # fill country/topic_id on stored alerts
 python -m ingest.compact                                             # merge small Parquet files (the archiver does this hourly)
