@@ -136,4 +136,4 @@ web:
   port: 8000
   run: live                       # the run shown by default; ?run=<name> shows another (a replay or backtest)
   cache_seconds: 5                # many viewers share one computation per few seconds
-  stale_alert_minutes: 45         # no alert window for this long on the live run: the badge warns the pipeline may be down (live averages one window every ~4 minutes)
+  stale_alert_minutes: 90         # no alert window for this long on the live run: the badge warns the pipeline may be down (with revert edits ignored, quiet gaps of 60+ minutes happen a few times a day, and one reached 180 overnight)
