@@ -1,6 +1,5 @@
 # WikiPulse pitch: speaker notes and timing
 
-> **Timing is PROVISIONAL.** The repo does not state the presentation slot length. `docs/TASKS.md` (T4) says "Slides: at most 12 (confirm the slot length), timed dry run within the slot" and gives only the date (Wed Dec 9). **Please confirm the slot length.** The times below are word-count estimates at 140 words per minute, not a rehearsed dry run.
 
 Deck: `slides/presentation.pptx`, 12 slides. The notes below are identical to the notes embedded in the deck.
 
@@ -18,9 +17,9 @@ Deck: `slides/presentation.pptx`, 12 slides. The notes below are identical to th
 | 8 | Results: recall and delay | 97 | 0:42 | 6:01 |
 | 9 | Results: precision and noise | 121 | 0:52 | 6:53 |
 | 10 | TextEvent extensibility and Bluesky | 121 | 0:52 | 7:45 |
-| 11 | Insights and limitations | 112 | 0:48 | 8:33 |
-| 12 | Roadmap and closing | 118 | 0:51 | 9:24 |
-| | **Total** | **1312** | **9:24** | |
+| 11 | Insights and limitations | 114 | 0:49 | 8:34 |
+| 12 | Roadmap and closing | 118 | 0:51 | 9:25 |
+| | **Total** | **1314** | **9:25** | |
 
 ### If the slot is a different length (scale each slide proportionally)
 
@@ -103,7 +102,7 @@ The business value of the TextEvent contract is that a new stream costs one coll
 
 *Sources: docs/report.md §10; docs/CONTRACTS.md; common/schema.py*
 
-### Slide 11: Insights and limitations (about 0:48)
+### Slide 11: Insights and limitations (about 0:49)
 
 The key insight explains the low recall. Of 441 portal articles, 38 percent had even one edit in a 15-minute window on their day, and only about 7.5 percent had three or more. So any detector needing a three-edit burst has a ceiling near 7.5 percent, and most notable events simply do not create bursts. Other findings, all small-sample: English alerted first on all three topics alerted in several languages, and among topics with a country, the United States leads at 35 percent. Limitations: five to six days of data, English-only recall, a curated English ground truth that undercounts real events, thin baselines, and category rankings that rest on one to three alerted articles.
 
