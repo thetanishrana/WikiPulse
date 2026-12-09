@@ -87,10 +87,13 @@
     "2026-12-02",
     "2026-12-03",
     "2026-12-04",
-    "2026-12-05"
+    "2026-12-05",
+    "2026-12-06",
+    "2026-12-07",
+    "2026-12-08"
   ],
   "headline": "1 of 304 portal articles were alerted; the fastest category was Law and crime (median 10.07 min, n=1).",
   "portal_articles": 304,
   "takeaway": "1 of 304 portal articles got an alert on their portal day or the next. Only Law and crime has a measurable delay (median 10.07 min, n=1). Some categories rest on fewer than 5 delays, so read the ordering as anecdotal.",
-  "titles_resolved": false
+  "titles_resolved": true
 }
