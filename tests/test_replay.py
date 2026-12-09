@@ -77,3 +77,48 @@ def test_speed_paces_by_event_time():
 def test_parse_bound_normalizes():
     assert parse_bound("2026-11-01") == "2026-11-01T00:00:00Z"
     assert parse_bound("2026-11-01T05:00:00+05:00") == "2026-11-01T00:00:00Z"
+
+
+def test_shift_to_now_moves_by_whole_slides_and_ends_before_now():
+    from datetime import UTC, datetime, timedelta
+
+    from eval.replay import shift_to_now
+
+    now = datetime(2026, 12, 8, 15, 7, 42, tzinfo=UTC)
+    delta = shift_to_now("2026-12-01T18:00:00", now, 5)
+    assert delta % timedelta(minutes=5) == timedelta(0)
+    assert now - timedelta(minutes=5) < datetime(2026, 12, 1, 18, tzinfo=UTC) + delta <= now
+
+
+def test_shift_times_keeps_order_and_other_fields():
+    from datetime import timedelta
+
+    from eval.replay import shift_times
+
+    events = [_ev(1, "2026-12-01T17:00:05Z"), _ev(2, "2026-12-01T23:59:59Z")]
+    out = list(shift_times(events, timedelta(days=6, minutes=55)))
+    assert [e["event_time"] for e in out] == ["2026-12-07T17:55:05Z", "2026-12-08T00:54:59Z"]
+    assert [e["ingest_time"] for e in out] == [e["ingest_time"] for e in events]
+    assert all(a["event_id"] == b["event_id"] and a["topic"] == b["topic"] for a, b in zip(out, events, strict=True))
+
+
+def test_shifted_replay_gives_the_same_alerts():
+    from datetime import timedelta
+
+    import pandas as pd
+
+    from common.config import load_config
+    from eval.replay import shift_times
+    from eval.sweep import alerts_for
+
+    det = load_config()["detection"]
+    burst = [{**_ev(i, f"2026-12-01T17:0{i % 10}:{i:02d}Z", topic="Burst"), "user": f"u{i % 4}"} for i in range(12)]
+    delta = timedelta(days=6, hours=21, minutes=35)
+
+    def alerts(events, back=timedelta(0)):
+        df = pd.DataFrame(events)
+        df["ts"] = pd.to_datetime(df["event_time"], utc=True)
+        return [(r.topic, r.event_count, r.unique_users, r.window_start - back) for r in alerts_for(df, det, None).itertuples()]
+
+    before = alerts(burst)
+    assert before and before == alerts(list(shift_times(burst, delta)), back=delta)
