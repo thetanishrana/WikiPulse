@@ -1,0 +1,90 @@
+# Where each headline number comes from
+
+Every figure that appears in the report or slides, with the command that produces it and the file that holds the
+result. As of 2026-12-09, from the archive recorded since 2026-11-30T02:11Z. Re-run the command to check a number;
+if it has moved (the archive and the portal both keep changing), the file is the record of what was reported.
+
+Run commands from the repo root with `JAVA_HOME` set to JDK 21 and `set -a; . ./.env; set +a` for the contact email.
+
+## Live run, 6 days (Dec 1 to Dec 6, English)
+
+`python -m eval.metrics --run-id live --start 2026-12-01 --end 2026-12-06 --labels labels/labels_neha.csv labels/labels_partner.csv`
+writes `docs/results.md` and `docs/results/live_2026-12-01_2026-12-06.json`. These alerts were made before
+`ignore_revert_edits` was switched on (2026-12-08T15:50Z).
+
+| Number | Value | Where in the JSON |
+|---|---|---|
+| Recall, all portal articles | 0.7% (3 of 441) | `wikipulse.recall_all` |
+| Recall, detectable articles | 1.8% (3 of 169) | `wikipulse.recall_detectable` |
+| Alert topics per day (English) | 101.2 | `wikipulse.alerts_per_day` |
+| Delay, all alerts, median / 90th percentile | 6.4 / 11.9 min (n=607) | `wikipulse.delay_minutes_all` |
+| Delay, portal-confirmed alerts | 10.6 / 13.2 min (n=3, anecdotal) | `wikipulse.delay_minutes_portal_hits` |
+| Alerts that are on the portal | 1.7% | `wikipulse.portal_match_rate` |
+| Edit-count baseline, 9+ edits | 125.2 topics/day (+24%), recall 0.4% / 1.2% detectable, delay median 9.0 min | `baselines[0]` |
+| Edit-count baseline, 10+ edits | 87.2 topics/day (-14%), recall 0.2% / 0.6% detectable, delay median 9.3 min | `baselines[1]` |
+| Portal articles with at least 1 / 3 / 5 edits in 15 minutes | 169 (38.3%) / 33 (7.5%) / 10 (2.3%) | `ceiling` |
+| Precision from labels, both labelers, **English topics only** | 22.6% (12 real, 41 not an event, 21 unsure of 74 labeled; 95% CI 13.5% to 35.5%) | `precision_from_labels` |
+
+The detectable count grew from 164 (first run, Dec 7 morning) to 169 because Dec 7 was incomplete then. Figures quoted
+before 2026-12-09 may show 164 and 7.3%.
+
+## Labeling study (100 sampled alerts, Dec 1 to Dec 4, all languages)
+
+`python -m eval.labeling import --a labels/labels_neha.csv --b labels/labels_partner.csv [--drop-unsure]`
+(`labels_partner.csv` holds Tanish's labels.)
+
+| Rule | Value | File |
+|---|---|---|
+| Agree, else unsure | precision 13/60 = 21.7%; agreement 60%, kappa 0.28 on all 100 | `labels/labeling_results.json` |
+| Drop rows where either labeler said unsure | precision 13/70 = 18.6% (95% CI 11.2% to 29.2%); agreement 85.7%, kappa 0.63 on the 70 kept | `labels/labeling_results_drop_unsure.json` |
+
+All 30 dropped rows are Tanish's "unsure" answers; Neha's file has none, so part of the agreement gain is the two
+labelers using "unsure" differently. `eval.metrics` uses the agree-else-unsure rule on English topics only, which is
+why its row above (22.6%) differs from both.
+
+## What the revert filter does to precision
+
+`python -m eval.filter_vs_labels --start 2026-12-01 --end 2026-12-05 --labels labels/labels_neha.csv labels/labels_partner.csv`
+writes `docs/results/filter_vs_labels_2026-12-01_2026-12-05.json`. It replays the archive with and without revert-like
+edits (default baseline, the same rule as the live run before Dec 4 21:46Z) and splits the labeled sample into alerts
+the filter keeps (28) and drops (72). All 100 first windows are reproduced by the unfiltered replay.
+
+| Labels | Kept by the filter | Dropped by the filter | All |
+|---|---|---|---|
+| Neha alone | 18/28 = 64% | 7/72 = 10% | 25/100 = 25% |
+| Tanish alone | 11/18 = 61% (10 unsure) | 5/52 = 10% (20 unsure) | 16/70 = 23% |
+| Both, agree else unsure | 11/15 = 73% (13 unsure) | 2/45 = 4% (27 unsure) | 13/60 = 22% |
+
+Intervals are wide (for example 48% to 89% for 11/15). This is a replay on a sample, not a measurement of the live run
+after the switch.
+
+## Tuning sweep and the revert filter (Nov 30 to Dec 4)
+
+`python -m eval.sweep grid --start 2026-11-30 --end 2026-12-04 --window 10,15,30 --min-users 2,3,4,5 --min-score 4,5,6,8,10`
+writes `docs/sweep.md` and `docs/results/sweep_2026-11-30_2026-12-04.json`. Add `--ignore-reverts` for
+`docs/sweep_no_reverts.md` (its grid is the default one, so fewer rows).
+
+| Number | Value |
+|---|---|
+| Current settings (15 min, 3 editors, score 4), alert topics per day, all languages | 132.6 counting reverts, 41.8 ignoring them (-68%) |
+| Recall, detectable (English) | 1 of 134 in both |
+| Delay median / 90th percentile | 6.5 / 12.1 min counting reverts, 10.0 / 12.8 min ignoring them |
+
+`python -m eval.sweep check --day 2026-12-05 --ignore-reverts` confirms the sweep gives the same alerts as the Spark
+job (267 and 267 on Dec 5); the committed reports are `docs/results/sweep_check_*_no_reverts.json`.
+
+## Baselines barely matter
+
+`data/baselines` has 29,856 rows and only 60 have `std_count` above the detector's `min_std` of 1.0:
+
+```bash
+.venv/bin/python -I -c "import pyarrow.dataset as ds; b=ds.dataset('data/baselines',format='parquet',partitioning='hive').to_table().to_pandas(); print(len(b), int((b.std_count>1).sum()))"
+```
+
+With the default baseline (mean 0.5, std 1.0) a score of 4 needs at least 5 edits, so the effective rule is at least
+5 edits and 3 human editors in 15 minutes for almost every topic. The smallest alert in MongoDB has 5 edits.
+
+## Not from a command in this repo
+
+Market sizing and pricing in the report are external sources, not WikiPulse results. The demo hour
+(Dec 1, 17:00 to 18:00 UTC) was chosen because 4 of its 5 alerts were labeled real: it illustrates, it does not measure.

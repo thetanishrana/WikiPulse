@@ -8,10 +8,11 @@ Alerts before 2026-12-04T21:46Z used the default baseline; later alerts used the
 |---|---|---|---|
 | Alert topics per day | 101.2 | 125.2 | 87.2 |
 | Recall, all portal articles | 0.7% (441 articles) | 0.4% | 0.2% |
-| Recall, detectable articles | 1.8% (164 articles) | 1.2% | 0.6% |
+| Recall, detectable articles | 1.8% (169 articles) | 1.2% | 0.6% |
 | Delay, all alerts (median / 90th pct) | 6.4 / 11.9 min (n=607) | 9.0 / 13.0 min (n=751) | 9.3 / 13.2 min (n=523) |
 | Delay, portal-confirmed alerts | 10.6 / 13.2 min (n=3) | 11.4 / 11.8 min (n=2) | 11.0 / 11.0 min (n=1) |
 | Alerts that are on the portal (lower bound of precision) | 1.7% | 0.4% | 0.4% |
+| Precision from labels | 22.6% (12 real, 41 not an event, 21 unsure of 74 labeled, 95% CI 13.5% to 35.5%) | not labeled | not labeled |
 
 No whole-number threshold lands within 10% of WikiPulse's volume, so the two nearest are shown.
 Portal titles resolved to a Wikipedia page: 482 of 482 (100.0%).
@@ -22,7 +23,7 @@ Of the 441 portal articles, how many had a 15-minute window with at least k edit
 
 | k edits in 15 minutes | 1 | 3 | 5 | 8 | 10 | 15 |
 |---|---|---|---|---|---|---|
-| Articles | 164 (37.2%) | 32 (7.3%) | 10 (2.3%) | 2 (0.4%) | 1 (0.2%) | 1 (0.2%) |
+| Articles | 169 (38.3%) | 33 (7.5%) | 10 (2.3%) | 2 (0.4%) | 1 (0.2%) | 1 (0.2%) |
 
 Alert topics per day by language (WikiPulse): de 9.2, en 101.2, es 15.3, fr 5.3.
 

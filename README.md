@@ -17,7 +17,7 @@ Read first: [`docs/PLAN.md`](docs/PLAN.md) (scope and phases), [`docs/CONTRACTS.
 | `ingest/` | Wikipedia stream -> Kafka (`wikipedia.py`), Kafka -> Parquet archive (`archiver.py`), daily file compaction (`compact.py`) |
 | `streaming/` | Spark job: windowed counts, spike scores, alerts to Kafka and MongoDB (`detect.py`); alert backfill (`enrich_alerts.py`) |
 | `batch/` | Baselines from the events archive (`baselines.py`); MediaWiki history dump to Parquet (`history.py`, plus a Hadoop Streaming version in `mr/`); checks and benchmark (`history_check.py`, `history_bench.py`, results in `docs/benchmarks.md`) |
-| `eval/` | Replayer for backtests (`replay.py`), Current Events portal parser (`portal.py`); metrics are not built yet |
+| `eval/` | Replayer for backtests (`replay.py`), Current Events portal parser (`portal.py`), metrics and the edit-count baseline (`metrics.py`), tuning sweep (`sweep.py`), labeling tool (`labeling.py`), insights (`insights.py`), revert filter against labels (`filter_vs_labels.py`) |
 | `web/` | The web page: live stories ranked by heat (FastAPI + plain HTML/CSS/JS), served on http://localhost:8000 |
 | `dashboard/` | Story grouping used by the web page (`stories.py`) and the earlier Streamlit app |
 | `common/` | `TextEvent` schema, config, Kafka and HTTP helpers, Wikidata lookup, Spark session |
