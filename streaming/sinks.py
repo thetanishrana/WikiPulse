@@ -100,6 +100,7 @@ class AlertSink:
         heal_interval_seconds: float = 120.0,
         heal_hours: float = 24.0,
         heal_limit: int = 200,
+        heal_retry_seconds: float = 21600.0,
         now: Callable[[], float] = time.monotonic,
         wall: Callable[[], datetime] = lambda: datetime.now(UTC),
         closer: Callable[[], None] = lambda: None,
@@ -107,6 +108,8 @@ class AlertSink:
         self.run_id, self.topic, self.coll, self.kafka = run_id, alerts_topic, coll, kafka
         self.wikidata, self.cooldown, self.now, self.wall, self._close = wikidata, cooldown_seconds, now, wall, closer
         self.heal_interval, self.heal_hours, self.heal_limit = heal_interval_seconds, heal_hours, heal_limit
+        self.heal_retry = heal_retry_seconds
+        self._no_item: dict[tuple[str, str], float] = {}   # topics healing found nothing for, and when
         self._skip_until = 0.0
         self._next_heal = 0.0
 
@@ -127,6 +130,7 @@ class AlertSink:
             cooldown_seconds=float(cfg["wikidata"]["cooldown_seconds"]),
             heal_interval_seconds=float(cfg["wikidata"]["heal_interval_seconds"]),
             heal_hours=float(cfg["wikidata"]["heal_hours"]),
+            heal_retry_seconds=float(cfg["wikidata"]["heal_retry_hours"]) * 3600,
             closer=client.close,
         )
 
@@ -196,6 +200,8 @@ class AlertSink:
 
         Runs every `heal_interval_seconds` at most, uses the same cache (a page with no item is not looked up
         again for a day) and the same cooldown after a failure. Values already set are never overwritten.
+        Topics with no Wikidata item are skipped for `heal_retry_seconds`, so they cannot fill every pass and
+        starve the ones behind them (each pass looks up at most `heal_limit` topics, in alphabetical order).
         """
         from pymongo import UpdateMany
         from pymongo.errors import PyMongoError
@@ -207,17 +213,26 @@ class AlertSink:
         try:
             rows = self.coll.find({"run_id": self.run_id, "topic_id": None, "window_end": {"$gte": cutoff}},
                                   {"_id": 0, "lang": 1, "topic": 1}, limit=self.heal_limit * 5)
+            now = self.now()
             by_lang: dict[str, set[str]] = {}
             for r in rows:
-                by_lang.setdefault(r["lang"], set()).add(r["topic"])
+                if now - self._no_item.get((r["lang"], r["topic"]), float("-inf")) >= self.heal_retry:
+                    by_lang.setdefault(r["lang"], set()).add(r["topic"])
             ops = []
             for lang, topics in by_lang.items():
-                for topic, info in self.wikidata.lookup_many(lang, sorted(topics)[: self.heal_limit]).items():
+                chosen = sorted(topics)[: self.heal_limit]
+                found = self.wikidata.lookup_many(lang, chosen)
+                for topic in chosen:
+                    info = found.get(topic)
+                    if info is None or not (info.topic_id or info.country):
+                        self._no_item[(lang, topic)] = now
+                for topic, info in found.items():
                     base = {"run_id": self.run_id, "lang": lang, "topic": topic}
                     if info.topic_id:
                         ops.append(UpdateMany({**base, "topic_id": None}, {"$set": {"topic_id": info.topic_id}}))
                     if info.country:
                         ops.append(UpdateMany({**base, "country": None}, {"$set": {"country": info.country}}))
+            self._no_item = {k: t for k, t in self._no_item.items() if now - t < self.heal_retry}
             if ops:
                 self.coll.bulk_write(ops)
                 log.info("Wikidata: filled in %d missing values on earlier alert windows", len(ops))

@@ -78,11 +78,12 @@ class FakeWikidata:
 WALL = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)    # "now" for the healing window; ROW's window ends 10:15 the same day
 
 
-def _sink(wikidata=None, clock=None, cooldown=60.0, heal=120.0):
+def _sink(wikidata=None, clock=None, cooldown=60.0, heal=120.0, retry=0.0, limit=200):
     coll, kafka = FakeColl(), FakeKafka()
     kw = {"now": lambda: clock["t"]} if clock else {}
     sink = AlertSink("live", alerts_topic="alerts", coll=coll, kafka=kafka, wikidata=wikidata,
-                     cooldown_seconds=cooldown, heal_interval_seconds=heal, wall=lambda: WALL, **kw)
+                     cooldown_seconds=cooldown, heal_interval_seconds=heal, heal_retry_seconds=retry, heal_limit=limit,
+                     wall=lambda: WALL, **kw)
     return sink, coll, kafka
 
 
@@ -259,3 +260,48 @@ def test_healing_also_runs_on_a_batch_with_no_new_alerts():
     clock["t"] += 200
     sink.write([])                                                # a quiet batch
     assert next(iter(coll.docs.values()))["topic_id"] == "Q1490"
+
+
+class OnlyZebraHasAnItem:
+    """Wikidata knows one page only; every other topic has no item."""
+
+    def __init__(self):
+        self.asked = []
+
+    def lookup_many(self, lang, titles):
+        self.asked.append(list(titles))
+        return {t: WikidataInfo("Q1" if t == "Zebra" else None, None) for t in titles}
+
+
+def _missing(topic):
+    return {"run_id": "live", "alert_id": topic, "lang": "en", "topic": topic, "topic_id": None, "country": None,
+            "window_end": "2026-12-02T09:15:00Z", "first_seen": "x"}
+
+
+def test_topics_with_no_wikidata_item_cannot_starve_the_ones_behind_them():
+    # 60 topics sort before "Zebra" and have no item. Each pass looks up 20 topics, so without a retry delay the same
+    # first 20 would be tried forever and Zebra would never be reached.
+    clock, wd = {"t": 1000.0}, OnlyZebraHasAnItem()
+    sink, coll, _ = _sink(wd, clock, heal=120, retry=6 * 3600, limit=20)
+    for i in range(60):
+        coll.docs[("live", f"A{i:02d}")] = _missing(f"A{i:02d}")
+    coll.docs[("live", "Zebra")] = _missing("Zebra")
+    for _ in range(5):
+        sink.write([])
+        clock["t"] += 121
+    assert coll.docs[("live", "Zebra")]["topic_id"] == "Q1"
+    tried = [t for batch in wd.asked for t in batch]
+    assert len(tried) == len(set(tried))                    # nobody was asked about twice within the retry delay
+
+
+def test_a_topic_with_no_item_is_tried_again_after_the_retry_delay():
+    clock, wd = {"t": 1000.0}, OnlyZebraHasAnItem()
+    sink, coll, _ = _sink(wd, clock, heal=120, retry=600, limit=20)
+    coll.docs[("live", "Nobody")] = _missing("Nobody")
+    sink.write([])
+    clock["t"] += 121
+    sink.write([])
+    assert sum("Nobody" in b for b in wd.asked) == 1       # still waiting out the retry delay
+    clock["t"] += 600
+    sink.write([])
+    assert sum("Nobody" in b for b in wd.asked) == 2

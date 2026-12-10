@@ -8,7 +8,8 @@ Dec 1 to 6 archive 27% of the edits inside alert windows are revert-like, agains
 The patterns below are the one definition, used three ways that must agree: plain Python (`is_revert`), pandas
 (`revert_mask`, for the sweep) and Spark (`spark_is_revert`, for the detector). A test checks that all three
 give the same answer on the same summaries. Only the four tracked languages have patterns; a language without
-one is never treated as a revert.
+one is never treated as a revert. The patterns describe Wikipedia edit summaries, so they only apply to events whose
+`source` is "wikipedia": a post from another source (say Bluesky, text in English) is never a revert.
 """
 from __future__ import annotations
 
@@ -29,13 +30,19 @@ PATTERNS: dict[str, str] = {
 _COMPILED = {lang: re.compile(pat, re.IGNORECASE) for lang, pat in PATTERNS.items()}
 
 
-def is_revert(lang: str, text: str | None) -> bool:
+SOURCE = "wikipedia"   # the only source whose edit summaries the patterns describe
+
+
+def is_revert(lang: str, text: str | None, source: str = SOURCE) -> bool:
     rx = _COMPILED.get(lang)
-    return bool(rx and text and rx.search(text))
+    return bool(source == SOURCE and rx and text and rx.search(text))
 
 
-def revert_mask(df: pd.DataFrame, lang_col: str = "lang", text_col: str = "text") -> pd.Series:
-    """Boolean Series: True for edits whose summary is revert-like (pandas version of `is_revert`)."""
+def revert_mask(df: pd.DataFrame, lang_col: str = "lang", text_col: str = "text", source_col: str = "source") -> pd.Series:
+    """Boolean Series: True for edits whose summary is revert-like (pandas version of `is_revert`).
+
+    A frame without a `source` column is taken to be all Wikipedia (the archive loaders for one language drop it).
+    """
     import numpy as np
     import pandas as pd
 
@@ -43,6 +50,8 @@ def revert_mask(df: pd.DataFrame, lang_col: str = "lang", text_col: str = "text"
     out = np.zeros(len(df), dtype=bool)
     for lang, pat in PATTERNS.items():
         m = (df[lang_col] == lang).to_numpy()
+        if source_col in df.columns:
+            m &= (df[source_col] == SOURCE).to_numpy()
         if m.any():
             out[m] = text[m].str.contains(pat, case=False, regex=True).to_numpy(dtype=bool)
     return pd.Series(out, index=df.index)
@@ -53,11 +62,16 @@ def drop_reverts(df: pd.DataFrame) -> pd.DataFrame:
     return df[~revert_mask(df)]
 
 
-def spark_is_revert(lang_col: Column, text_col: Column) -> Column:
-    """Boolean Spark column, True for revert-like summaries (Spark version of `is_revert`; null text is False)."""
+def spark_is_revert(lang_col: Column, text_col: Column, source_col: Column | None = None) -> Column:
+    """Boolean Spark column, True for revert-like summaries (Spark version of `is_revert`; null text is False).
+
+    With `source_col`, only rows whose source is "wikipedia" can be reverts; without it every row is taken to be Wikipedia.
+    """
     from pyspark.sql import functions as F
 
     cond = F.lit(False)
     for lang, pat in PATTERNS.items():
         cond = cond | ((lang_col == lang) & text_col.rlike("(?iu)" + pat))
+    if source_col is not None:
+        cond = cond & (source_col == SOURCE)
     return F.coalesce(cond, F.lit(False))

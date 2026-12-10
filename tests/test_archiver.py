@@ -42,3 +42,12 @@ def test_dedupes_within_batch_and_leaves_no_tmp_files(tmp_path):
     table = ds.dataset(tmp_path, format="parquet", partitioning="hive").to_table()
     assert table.num_rows == 3
     assert not list(tmp_path.rglob("*.tmp"))
+
+
+def test_the_temporary_file_is_hidden_so_readers_skip_it(tmp_path, monkeypatch):
+    # While a file is being written (or after a crash) it must not look like a Parquet part to Spark or pyarrow.
+    seen = []
+    real = pq.write_table
+    monkeypatch.setattr(pq, "write_table", lambda table, where, **kw: (seen.append(Path(where).name), real(table, where, **kw))[1])
+    write_batch(_event_dicts(), tmp_path)
+    assert seen and all(name.startswith(".") and name.endswith(".tmp") for name in seen)

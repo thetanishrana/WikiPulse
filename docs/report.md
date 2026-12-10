@@ -75,12 +75,12 @@ Trade-offs (see Limitations): Wikipedia edits lag events, many notable events at
 - Score: `score = (event_count - baseline_mean) / max(baseline_std, min_std)`.
 - Alert rule: `unique_users >= 3` and `score >= 4.0`.
 - Baselines: per-topic mean and standard deviation from the Parquet archive (`batch/baselines.py`); topics with too little history get a default baseline (mean 0.5, std 1.0; `min_std` 1.0).
-- In practice the learned baselines barely change the rule: only 60 of 29,856 have a standard deviation above the `min_std` floor, so the effective rule is at least 5 edits by 3 human editors in 15 minutes, baselines or not.
+- In practice the learned baselines barely change the rule: only 48 of 45,763 (baselines rebuilt 2026-12-10; 60 of 29,856 on 2026-12-07) have a standard deviation above the `min_std` floor, so the effective rule is at least 5 edits by 3 human editors in 15 minutes, baselines or not.
 - Optional revert filter: with `ignore_revert_edits: true`, revert-like edits (undo, rollback, vandalism cleanup; `common/reverts.py`) are not counted. **In the current `config.yaml` this is `true`, enabled for the live run since 2026-12-08T15:50Z; alerts before that counted reverts.** (The README still says it is off by default.)
 - Enrichment: alerted topics get a Wikidata ID and country via the MediaWiki API and SPARQL, cached in MongoDB, best effort and never blocking alerts.
 - Output: alerts go to Kafka `alerts` and are upserted into MongoDB (`wikipulse.alerts`, unique on `(run_id, alert_id)`), so replays and retries never duplicate.
 
-**Serving.** FastAPI app (`web/`) on port 8000 groups alerts into stories (`dashboard/stories.py`) ranked by heat, with a staleness badge if no alert window appears for 45 minutes. An earlier Streamlit dashboard also exists.
+**Serving.** FastAPI app (`web/`) on port 8000 groups alerts into stories (`dashboard/stories.py`) ranked by heat, with a staleness badge if no alert window appears for 90 minutes (`web.stale_alert_minutes`; raised from 45 because with revert-like edits ignored, quiet gaps of 60 minutes or more happen a few times a day). An earlier Streamlit dashboard also exists.
 
 **Evaluation tooling.** `eval/replay.py` (backtests into `events.replay`), `eval/portal.py` (ground truth), `eval/metrics.py` (recall, delay, volume versus an edit-count baseline), `eval/sweep.py` (grid over window / min editors / min score, plus `check` to confirm the sweep matches Spark), `eval/insights.py` (language, country, category analyses), `eval/labeling.py` (precision study).
 

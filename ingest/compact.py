@@ -37,7 +37,7 @@ def compact_partition(part_dir: Path) -> int:
     merged = sorted(rows.values(), key=lambda r: (r["event_time"], r["event_id"]))
     stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
     final = part_dir / f"part-{stamp}-c{uuid.uuid4().hex[:7]}.parquet"
-    tmp = final.with_suffix(".tmp")
+    tmp = final.with_name(f".{final.name}.tmp")   # a leading dot: Spark and pyarrow skip hidden files
     pq.write_table(pa.Table.from_pylist(merged, schema=SCHEMA), tmp, compression="snappy")
     tmp.replace(final)
     for f in files:

@@ -50,3 +50,31 @@ def test_output_columns_match_the_contract(spark):
     assert cols == ["source", "lang", "topic", "window_minutes", "mean_count", "std_count",
                     "mean_users", "days_observed", "computed_at"]
     assert json.dumps(cols)  # plain strings
+
+
+def _events_with_text(spark, rows):
+    return spark.createDataFrame(
+        [("wikipedia", "en", t, ts, u, bot, text) for t, ts, u, bot, text in rows],
+        ["source", "lang", "topic", "event_time", "user", "is_bot", "text"],
+    )
+
+
+def _cfg(ignore):
+    return {**CFG, "detection": {**CFG["detection"], "ignore_revert_edits": ignore}}
+
+
+def test_revert_edits_are_not_counted_when_the_detector_ignores_them(spark):
+    # "War": 5 ordinary edits and 3 reverts in one bucket. "Cleanup": 6 reverts only. Anchors fix the period at 4 buckets.
+    rows = [("War", "2026-11-01T00:01:00Z", f"u{i}", False, "Added a source") for i in range(5)]
+    rows += [("War", "2026-11-01T00:02:00Z", f"v{i}", False, "Undid revision 12 by x") for i in range(3)]
+    rows += [("Cleanup", "2026-11-01T00:03:00Z", f"w{i}", False, "Reverted edits by y") for i in range(6)]
+    rows += [("Anchor", "2026-11-01T00:00:00Z", "z", False, "x"), ("Anchor", "2026-11-01T00:59:00Z", "z", False, "x")]
+    on = _by_topic(compute_baselines(_events_with_text(spark, rows), _cfg(True)))
+    off = _by_topic(compute_baselines(_events_with_text(spark, rows), _cfg(False)))
+    assert on["War"]["mean_count"] == 5 / 4 and "Cleanup" not in on          # 5 counted, over the same 4 buckets
+    assert off["War"]["mean_count"] == 8 / 4 and off["Cleanup"]["mean_count"] == 6 / 4
+
+
+def test_without_a_text_column_nothing_is_dropped(spark):
+    rows = [("A", "2026-11-01T00:00:00Z", f"u{i}", False) for i in range(5)]
+    assert "A" in _by_topic(compute_baselines(_events(spark, rows), _cfg(True)))

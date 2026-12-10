@@ -7,6 +7,9 @@ buckets where the topic was silent as zero. Otherwise rare topics would look bus
   mean_count = sum(count) / N        std_count = sqrt(sum(count^2) / N - mean^2)
   N = number of buckets between the first and last event in the input (shared by all topics)
 
+With `detection.ignore_revert_edits` on (and a `text` column in the input) revert-like edits are not counted, so a
+baseline measures what the detector measures; the period (N) is still taken from every event.
+
 Topics with fewer than `baselines.min_events` events are left out; the detector gives them the
 global default baseline. To judge a backtest fairly, learn only from data BEFORE the period you
 score (--end), so baselines never contain the event being detected.
@@ -24,6 +27,7 @@ from typing import Any
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
+from common.reverts import spark_is_revert
 from common.spark import build_spark
 
 log = logging.getLogger("batch.baselines")
@@ -48,7 +52,10 @@ def compute_baselines(
     n_buckets = int(span["hi"] - span["lo"] + 1)
     log.info("%d buckets of %d minutes in the input", n_buckets, window)
 
-    per_bucket = bucketed.groupBy(*KEYS, "bucket").agg(
+    counted = bucketed
+    if cfg["detection"].get("ignore_revert_edits") and "text" in events.columns:
+        counted = bucketed.where(~spark_is_revert(F.col("lang"), F.col("text"), F.col("source")))
+    per_bucket = counted.groupBy(*KEYS, "bucket").agg(
         F.count("*").alias("c"),
         F.size(F.collect_set(F.when(~F.col("is_bot"), F.col("user")))).alias("u"),
     )
