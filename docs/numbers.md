@@ -104,6 +104,24 @@ resolved: 1,320 of 1,321. Caveats: no labels exist for November, so there is no 
 lower bound); the portal is an incomplete ground truth; history flags bots from the dump's historical field (29% of rows), the
 live collector from the stream's `bot` flag; Het's own check puts the history within 0.71% of the live archive on Nov 30.
 
+## System test: the streaming job on history (Nov 15 to Nov 17)
+
+`scripts/system_test.sh` replays three days of history (535,728 events) through Kafka into the real Spark job and compares
+what it stores in MongoDB with the pandas replay (`eval/system_check.py`). It uses its own topic, run id and checkpoint, so
+the live run is untouched, and it cleans up. It ends with `SYSTEM TEST OK` or `SYSTEM TEST FAILED: <reason>`
+(`docs/results/system_test_2026-11-15_2026-11-17.json` holds the last report).
+
+| Check | Result |
+|---|---|
+| Alert windows, replay vs streaming job | 420 and 420, identical: same windows, event counts, editor counts and scores |
+| Micro-batches of at most 50,000 events (config default) | identical |
+| Micro-batches of at most 3,000 events (about 180 batches, a hard test of the watermark) | identical |
+| Events delivered to Kafka | 535,728 of 535,728 (the topic offsets add up) |
+
+The first run of this test crashed the job with `OutOfMemoryError`: it read the whole backlog as one micro-batch and
+535,000 events overflowed the 1 GB JVM heap. The same would have happened after a long outage on the live detector. The
+source now reads at most `detection.max_offsets_per_trigger` (50,000) events per batch; a live batch holds about 60.
+
 ## Baselines barely matter
 
 `data/baselines` (rebuilt 2026-12-10) has 45,763 rows and only 48 have `std_count` above the detector's `min_std` of 1.0 (the 2026-12-07 build had 29,856 rows and 60). The counts move with each rebuild; the conclusion does not:
