@@ -70,7 +70,7 @@ the demo detector running; `--speed 120` halves the replay time.
 | `Cannot connect to the Docker daemon` | Docker Desktop not running | `open -a Docker`, wait for it, retry |
 | `docker compose` complains that `.env` is missing | no `.env` | `cp .env.example .env` and fill in both values |
 | `port is already allocated` (9092, 27017 or 8000) | another Kafka, MongoDB or app is using the port | stop it (`lsof -i :9092`), or `docker compose down` an old copy of the stack |
-| Page badge says "pipeline may be down" on the live run | no alert for 90 minutes (`web.stale_alert_minutes`): collector, detector or network stopped | check `docker compose ps` and the collector and detector logs (below) |
+| Page badge says "Detector not responding" or "No new edits for N min" on the live run | the detector has not reported in for 3 minutes (`web.stale_detector_seconds`), or the newest edit it has read is over 10 minutes old (`web.stale_event_minutes`): detector, collector or network stopped. Quiet alert periods do not trigger it | check `docker compose ps` and `docker compose logs detector collector`
 | Collector logs `cannot read the stream ... retrying` | network or Wikimedia problem | nothing to do: it retries with backoff (up to 60 s) and resumes from its last event ID; see "Network failure" |
 | Detector keeps restarting (`docker compose ps` shows Restarting) | see `docker compose logs --tail 100 detector` | Kafka not ready: wait, it retries. Out of memory: close other apps, or stop the demo detector. Corrupt checkpoint after a crash: see below |
 | Detector runs but no `batch` lines | Kafka has no new events | check the collector; `docker compose restart collector` |

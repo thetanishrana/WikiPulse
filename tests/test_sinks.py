@@ -305,3 +305,50 @@ def test_a_topic_with_no_item_is_tried_again_after_the_retry_delay():
     clock["t"] += 600
     sink.write([])
     assert sum("Nobody" in b for b in wd.asked) == 2
+
+
+# ------------------------------------------------------------------ heartbeat
+
+
+class FakeBeats:
+    def __init__(self, fail=False):
+        self.docs, self.fail = {}, fail
+
+    def replace_one(self, flt, doc, upsert=False):
+        if self.fail:
+            from pymongo.errors import AutoReconnect
+
+            raise AutoReconnect("mongo down")
+        self.docs[flt["_id"]] = doc
+
+
+def _beat_sink(beats, clock=None):
+    sink, _, _ = _sink(None, clock)
+    sink.heartbeat_coll = beats
+    return sink
+
+
+def test_the_heartbeat_records_when_the_detector_reported_and_how_far_it_has_read():
+    beats = FakeBeats()
+    _beat_sink(beats).heartbeat({"batchId": 41, "eventTime": {"max": "2026-12-02T11:59:30.000Z", "min": "x"}})
+    assert beats.docs["live"] == {"_id": "live", "run_id": "live", "at": "2026-12-02T12:00:00Z", "batch": 41,
+                                  "newest_event": "2026-12-02T11:59:30.000Z"}
+
+
+def test_an_idle_batch_keeps_the_last_known_newest_event():
+    # Spark reports eventTime only for batches that read something; a quiet batch must not erase what was read before.
+    beats = FakeBeats()
+    sink = _beat_sink(beats)
+    sink.heartbeat({"batchId": 41, "eventTime": {"max": "2026-12-02T11:59:30.000Z"}})
+    sink.heartbeat({"batchId": 42, "numInputRows": 0})
+    sink.heartbeat(None)                                  # no progress report yet
+    assert beats.docs["live"]["newest_event"] == "2026-12-02T11:59:30.000Z" and beats.docs["live"]["batch"] is None
+
+
+def test_a_failed_heartbeat_never_raises():
+    _beat_sink(FakeBeats(fail=True)).heartbeat({"batchId": 1})        # must not stop the stream
+
+
+def test_without_a_heartbeat_collection_nothing_happens():
+    sink, _, _ = _sink(None)
+    sink.heartbeat({"batchId": 1})

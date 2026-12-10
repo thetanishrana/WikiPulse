@@ -32,6 +32,7 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
 }
 AlertSource = Callable[[str, datetime], list[dict[str, Any]]]  # (run id, newest-since) -> alert documents
+HealthSource = Callable[[str], dict[str, Any] | None]          # run id -> the detector's heartbeat document, if any
 
 
 def mongo_source(cfg: dict[str, Any]) -> AlertSource:
@@ -42,6 +43,22 @@ def mongo_source(cfg: dict[str, Any]) -> AlertSource:
     def fetch(run_id: str, since: datetime) -> list[dict[str, Any]]:
         flt = {"run_id": run_id, "window_end": {"$gte": since.strftime("%Y-%m-%dT%H:%M:%SZ")}}
         return list(coll.find(flt, {"_id": 0}))
+
+    return fetch
+
+
+def mongo_health(cfg: dict[str, Any]) -> HealthSource:
+    """The detector's heartbeat for a run. Any database error reads as "no heartbeat": the page then falls back."""
+    from pymongo import MongoClient
+    from pymongo.errors import PyMongoError
+
+    coll = MongoClient(cfg["mongo"]["uri"])[cfg["mongo"]["database"]][cfg["mongo"]["heartbeat_collection"]]
+
+    def fetch(run_id: str) -> dict[str, Any] | None:
+        try:
+            return coll.find_one({"_id": run_id}, {"_id": 0})
+        except PyMongoError:
+            return None
 
     return fetch
 
@@ -71,6 +88,9 @@ def create_app(
     default_run: str = "live",
     cache_seconds: float = 5.0,
     stale_minutes: float = 45.0,
+    health: HealthSource | None = None,
+    stale_event_minutes: float = 10.0,
+    stale_detector_seconds: float = 180.0,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     clock: Callable[[], float] = time.monotonic,
 ) -> FastAPI:
@@ -99,6 +119,7 @@ def create_app(
         if hit and clock() - hit[0] < cache_seconds:
             return JSONResponse(hit[1], headers={"Cache-Control": "no-store"})
         moment = now()
+        beat = health(run) if health and run == default_run else None
         alerts = to_frame(source(run, moment - timedelta(hours=hours)))
         body = {
             "generated": moment.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -106,6 +127,8 @@ def create_app(
             "live": run == default_run,
             "hours": hours,
             "staleMinutes": stale_minutes,
+            "health": {"detectorAt": beat.get("at"), "newestEvent": beat.get("newest_event"),
+                       "staleEventMinutes": stale_event_minutes, "staleDetectorSeconds": stale_detector_seconds} if beat else None,
             "languages": languages,
             "alertWindows": len(alerts),
             "lastAlert": _iso(alerts["window_end"].max()) if len(alerts) else None,
@@ -139,7 +162,8 @@ def main() -> None:
     args = p.parse_args()
     langs = list(cfg["sources"]["wikipedia"]["languages"])
     uvicorn.run(create_app(mongo_source(cfg), languages=langs, default_run=web["run"], cache_seconds=web["cache_seconds"],
-                              stale_minutes=web["stale_alert_minutes"]),
+                              stale_minutes=web["stale_alert_minutes"], health=mongo_health(cfg),
+                              stale_event_minutes=web["stale_event_minutes"], stale_detector_seconds=web["stale_detector_seconds"]),
                 host=args.host, port=args.port, log_level="warning")
 
 

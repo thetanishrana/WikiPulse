@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import logging
 import signal
+import time
 from pathlib import Path
 from typing import Any
 
@@ -199,9 +200,14 @@ def run(
         stopping = True
 
     signal.signal(signal.SIGTERM, _request_stop)
+    beat_every = float(det["heartbeat_seconds"])
+    next_beat = 0.0
     try:
         while query.isActive and not stopping:
             query.awaitTermination(1)  # returns after 1 s, so the flag is checked regularly
+            if time.monotonic() >= next_beat:
+                sink.heartbeat(query.lastProgress)   # alive, and how far it has read; the web page warns when this goes quiet
+                next_beat = time.monotonic() + beat_every
         log.info("stopping query")
         query.stop()
     finally:
