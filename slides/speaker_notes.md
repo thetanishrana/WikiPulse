@@ -7,28 +7,28 @@ Deck: `slides/presentation.pptx`, 12 slides. The notes below are identical to th
 
 | # | Slide | Words | Est. speaking time | Cumulative |
 |---|---|---:|---:|---:|
-| 1 | Title and value proposition | 81 | 0:35 | 0:35 |
+| 1 | Title and value proposition | 82 | 0:35 | 0:35 |
 | 2 | Problem | 100 | 0:43 | 1:18 |
 | 3 | Market opportunity | 113 | 0:48 | 2:06 |
 | 4 | Why Wikipedia | 100 | 0:43 | 2:49 |
 | 5 | Solution and workflow | 118 | 0:51 | 3:40 |
-| 6 | Product view | 116 | 0:50 | 4:30 |
-| 7 | Architecture | 115 | 0:49 | 5:19 |
-| 8 | Results: recall and delay | 97 | 0:42 | 6:01 |
-| 9 | Results: precision and noise | 121 | 0:52 | 6:53 |
-| 10 | TextEvent extensibility and Bluesky | 121 | 0:52 | 7:45 |
-| 11 | Insights and limitations | 114 | 0:49 | 8:34 |
-| 12 | Roadmap and closing | 118 | 0:51 | 9:25 |
-| | **Total** | **1314** | **9:25** | |
+| 6 | Product view | 123 | 0:53 | 4:33 |
+| 7 | Architecture | 120 | 0:51 | 5:24 |
+| 8 | Results: recall and delay | 113 | 0:48 | 6:12 |
+| 9 | Results: precision and noise | 136 | 0:58 | 7:10 |
+| 10 | TextEvent extensibility and Bluesky | 121 | 0:52 | 8:02 |
+| 11 | Insights and limitations | 115 | 0:49 | 8:51 |
+| 12 | Roadmap and closing | 118 | 0:51 | 9:42 |
+| | **Total** | **1359** | **9:42** | |
 
 ### If the slot is a different length (scale each slide proportionally)
 
 | Slot | Speaking budget (about 85% of slot, rest for Q&A) | Scale vs. current notes |
 |---|---|---:|
-| 8 min | 6:48 | 0.72x |
-| 10 min | 8:30 | 0.90x |
-| 15 min | 12:45 | 1.36x |
-| 20 min | 17:00 | 1.81x |
+| 8 min | 6:48 | 0.70x |
+| 10 min | 8:30 | 0.88x |
+| 15 min | 12:45 | 1.31x |
+| 20 min | 17:00 | 1.75x |
 
 If the slot is much shorter than the estimate, cut slides 4 (Why Wikipedia) and 7 (Architecture) to one sentence each and fold slide 9 into slide 8. If it is much longer, expand the live demo (`scripts/demo_replay.sh`, about 2 minutes) after slide 6.
 
@@ -44,7 +44,7 @@ If the slot is much shorter than the estimate, cut slides 4 (Why Wikipedia) and 
 
 ### Slide 1: Title and value proposition (about 0:35)
 
-Good afternoon. WikiPulse watches Wikipedia's public edit stream and turns sudden bursts of editing into ranked, multilingual stories within minutes. It runs on four languages, English, Spanish, German and French, and when it fires, the median delay from the first edit in the window is 6.4 minutes. I want to be straight about where we are: the engineering works end to end and is tested, while the detector's quality is the open question. I will show you the evidence either way.
+Good afternoon. WikiPulse watches Wikipedia's public edit stream and turns sudden bursts of editing into ranked, multilingual stories within minutes. It runs on four languages, English, Spanish, German and French, and when it fires, the median delay from the first edit in the window is about 9.6 minutes. I want to be straight about where we are: the engineering works end to end and is tested, while the detector's quality is the open question. I will show you the evidence either way.
 
 *Sources: docs/report.md §1, §6.1*
 
@@ -68,33 +68,33 @@ Why Wikipedia as the sensor? Six reasons, all visible in the code. It is an open
 
 ### Slide 5: Solution and workflow (about 0:51)
 
-Here is the whole method. Each edit becomes a source-agnostic TextEvent. Spark counts edits and distinct human editors per topic in fifteen-minute windows, sliding every five minutes. A window alerts when at least three distinct non-bot editors are involved and the score is at least four, where score is the edit count minus the topic's baseline mean, divided by its standard deviation with a floor of one. One honest detail: learned baselines barely change this, because only 60 of about 30,000 have a deviation above the floor. In practice the rule is at least five edits by three humans in fifteen minutes. The same Spark job runs live and in backtests, so what we measure is what ships.
+Here is the whole method. Each edit becomes a source-agnostic TextEvent. Spark counts edits and distinct human editors per topic in fifteen-minute windows, sliding every five minutes. A window alerts when at least three distinct non-bot editors are involved and the score is at least four, where score is the edit count minus the topic's baseline mean, divided by its standard deviation with a floor of one. One honest detail: learned baselines barely change this, because only 48 of about 46,000 have a deviation above the floor. In practice the rule is at least five edits by three humans in fifteen minutes. The same Spark job runs live and in backtests, so what we measure is what ships.
 
 *Sources: docs/report.md §4; config.yaml*
 
 ### Slide 6: Product view (about 0:50)
 
-This is what a user sees. Alerts about the same subject in different languages merge into one story, ranked by how many people are editing, with a boost per extra language and a fade as it goes quiet. Each story explains itself: how many different people, how many edits, against a normal quarter hour. Routine pages such as sports seasons, tournaments and lists are hidden by default, and a badge warns if no alert has appeared for 45 minutes, so silence is not mistaken for a calm world. One caveat: the repo has no screenshots, so this card is an illustrative rendering of a real alert from November 30th, not a capture of the live page.
+This is what a user sees. Alerts about the same subject in different languages merge into one story, ranked by how many people are editing, with a boost per extra language and a fade as it goes quiet. Each story explains itself: how many different people, how many edits, against a normal quarter hour. Routine pages such as sports seasons, tournaments and lists are hidden by default, and a badge warns if the detector stops reporting or no new edits arrive for ten minutes, so a stalled pipeline is not mistaken for a calm world. One caveat: the repo has no screenshots, so this card is an illustrative rendering of a real alert from November 30th, not a capture of the live page.
 
 *Sources: web/static/app.js, web/app.py; docs/report.md §4; snapshots alerts.jsonl (real alert, 2026-11-30)*
 
 ### Slide 7: Architecture (about 0:49)
 
-Architecture, left to right. A collector reads the Wikimedia stream, filters to articles in four languages, hashes editors and publishes TextEvents to Kafka. Spark Structured Streaming scores windows against baselines and writes alerts to Kafka and MongoDB, upserted so retries never duplicate. A FastAPI page reads MongoDB. Below, a Parquet archive feeds the baselines job, and an evaluation lab replays history through the same job and scores it against the portal. Engineering evidence: 216 tests pass on fixtures with no Kafka or internet and CI is green; a month of history, 4.7 million rows, validated with none invalid; and the MapReduce versus Spark benchmark shows no meaningful difference, 50.7 versus 52.2 seconds, on one machine.
+Architecture, left to right. A collector reads the Wikimedia stream, filters to articles in four languages, hashes editors and publishes TextEvents to Kafka. Spark Structured Streaming scores windows against baselines and writes alerts to Kafka and MongoDB, upserted so retries never duplicate. A FastAPI page reads MongoDB. Below, a Parquet archive feeds the baselines job, and an evaluation lab replays history through the same job and scores it against the portal. Engineering evidence: more than 300 tests pass on fixtures with no Kafka or internet and CI is green; a month of history, 5.4 million rows in four languages, validated with none invalid; and the MapReduce versus Spark benchmark shows no meaningful difference, 50.7 versus 52.2 seconds, on one machine.
 
 *Sources: docs/report.md §4, §5; docs/benchmarks.md*
 
 ### Slide 8: Results: recall and delay (about 0:42)
 
-Now the results: six days of live English data, scored against the Wikipedia Current Events portal. Against a plain edit-count baseline at similar alert volume, WikiPulse is ahead but in the same range: 0.7 percent recall on all 441 portal articles versus 0.4, and 1.8 percent versus 1.2 on the 169 detectable ones. When it fires, it is fast: median 6.4 minutes and 90th percentile 11.9, against 9.0 and 13.0 for the baseline. Delay for portal-confirmed alerts rests on only three alerts, so treat it as anecdotal. We will not dress this up: recall is very low.
+Now the results. Our largest test is a 15-day backtest on a month of history, English, scored against the Wikipedia Current Events portal: 1,430 articles, 518 with any edit in our archive, baselines learned only from earlier days. At the live volume, about 31 English alert topics a day with the revert filter on, WikiPulse recalls 4.4 percent of detectable articles, 23 of them, against 0.2 percent, one article, for an edit-count rule at the same volume. Counting reverts, it is 5.0 percent against 1.5. Delay is level with the baseline: 9.6 minutes against 9.5. The live week had only three hits. We will not dress this up: absolute recall is still low.
 
-*Sources: docs/report.md §6.1; docs/results.md*
+*Sources: docs/report.md §6.5; docs/backtest.md, docs/backtest_no_reverts.md, docs/numbers.md*
 
 ### Slide 9: Results: precision and noise (about 0:52)
 
-Precision comes from a hand-labeled sample of 100 alerts, judged by two people. Thirty were dropped because someone said unsure. Of the remaining 70, 13 were real events: 18.6 percent, with an interval of 11 to 29 and a kappa of 0.63. That is the unfiltered detector, and many alerts were reverts and cleanup. With the revert filter, live since December 8th, alert topics per day fell from 132.6 to 41.8 at the same recall in the sweep. In a replay, 64 percent of kept alerts, 18 of 28, were real on one labeler's labels, and 73 percent, 11 of 15, under the two-labeler rule. Read that as a direction, not a rate: the intervals run roughly 39 to 89 percent.
+Precision first. In our hand-labeled sample of 100 alerts, judged by two people, 13 of the 70 judged were real: 18.6 percent, with an interval of 11 to 29. That is the unfiltered detector. The revert filter, live since December 8th, cut alert topics per day from 132.6 to 41.8 at the same recall. A replay on the old labels suggested it also raised precision, to 61 to 73 percent. But when we labeled every alert the filtered detector raised from December 8th to 10th, 65 topics, one labeler, 5 of the 31 judged were real: 16 percent, with an interval of 7 to 33. So we do not claim the filter makes alerts more accurate. It makes the feed about two thirds shorter and keeps most of what we recalled; precision is low either way.
 
-*Sources: docs/report.md §6.3, §6.4; labels/labeling_results_drop_unsure.json*
+*Sources: docs/report.md §6.3, §6.4, §6.5; labels/labeling_results_drop_unsure.json, labels/labels_filtered_tanish.csv*
 
 ### Slide 10: TextEvent extensibility and Bluesky (about 0:52)
 
@@ -104,7 +104,7 @@ The business value of the TextEvent contract is that a new stream costs one coll
 
 ### Slide 11: Insights and limitations (about 0:49)
 
-The key insight explains the low recall. Of 441 portal articles, 38 percent had even one edit in a 15-minute window on their day, and only about 7.5 percent had three or more. So any detector needing a three-edit burst has a ceiling near 7.5 percent, and most notable events simply do not create bursts. Other findings, all small-sample: English alerted first on all three topics alerted in several languages, and among topics with a country, the United States leads at 35 percent. Limitations: five to six days of data, English-only recall, a curated English ground truth that undercounts real events, thin baselines, and category rankings that rest on one to three alerted articles.
+The key insight explains the low recall. Of 441 portal articles, 38 percent had even one edit in a 15-minute window on their day, and only about 7.5 percent had three or more. So any detector needing a three-edit burst has a ceiling near 7.5 percent, and most notable events simply do not create bursts. Other findings, all small-sample: English alerted first on all three topics alerted in several languages, and among topics with a country, the United States leads at 35 percent. Limitations: six live days plus a 15-day backtest, English-only recall, a curated English ground truth that undercounts real events, thin baselines, and category rankings that rest on one to three alerted articles.
 
 *Sources: docs/report.md §6.2, §7, §8*
 
