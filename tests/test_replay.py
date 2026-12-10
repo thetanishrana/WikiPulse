@@ -122,3 +122,24 @@ def test_shifted_replay_gives_the_same_alerts():
 
     before = alerts(burst)
     assert before and before == alerts(list(shift_times(burst, delta)), back=delta)
+
+
+def test_pacing_starts_at_the_first_event_not_before_loading():
+    # The events take 300 s to load (a cold start), then span 2 minutes of event time: at 60x the
+    # replay must still take 2 seconds after the first event, not send everything at once.
+    clock = {"t": 0.0}
+    sent_at = []
+
+    def sleep(s):
+        clock["t"] += s
+
+    def slow_events():
+        clock["t"] += 300
+        yield from [_ev(1, "2026-11-01T12:00:00Z"), _ev(2, "2026-11-01T12:01:00Z"), _ev(3, "2026-11-01T12:02:00Z")]
+
+    class TimedSink(ListSink):
+        def send(self, topic, key, value):
+            sent_at.append(clock["t"])
+
+    replay(slow_events(), TimedSink(), "t", speed=60, now=lambda: clock["t"], sleep=sleep)
+    assert sent_at == [300.0, 301.0, 302.0]

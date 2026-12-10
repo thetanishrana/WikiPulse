@@ -54,6 +54,10 @@ for d in $(printf '%s\n%s\n' "${START%%T*}" "${END%%T*}" | sort -u); do
   [ -d "data/events/source=wikipedia/lang=en/date=$d" ] || fail "no archived events for $d in data/events (import the snapshot; see README)"
 done
 echo "hour: $START to $END UTC, speed ${SPEED}x"
+# Load the replayer's libraries once before anything is timed. The first import from a new virtualenv can take
+# minutes (macOS checks every new native library once); afterwards it takes about a second.
+echo "loading Python libraries (the first run after setup can take a few minutes)"
+"$PY" -c "import confluent_kafka, pandas, pyarrow.dataset, eval.replay" || fail "the virtualenv is broken (see README Setup)"
 
 say "Starting Kafka, MongoDB and the web page (the live collector and detector are not needed)"
 docker compose up -d --wait kafka mongo web >/dev/null

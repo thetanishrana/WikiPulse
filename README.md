@@ -32,9 +32,20 @@ uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock
 cp .env.example .env            # then fill in WIKIPULSE_SALT and WIKIPULSE_CONTACT_EMAIL
 git config core.hooksPath .githooks   # local checks: no secrets, no AI-tool files
+source .venv/bin/activate             # the commands below use this environment's python
 ```
 
 `.env` is git-ignored. Wikimedia requires a real contact email in the User-Agent, so use your own.
+
+The team's recorded data (events archive, ground truth, baselines, alerts) is published as a GitHub release.
+The demo, the metrics and the sweep need it:
+
+```bash
+gh release list                                    # pick the newest "Data snapshot", e.g. data-2026-12-10
+gh release download data-2026-12-10 -D snapshots
+docker compose up -d --wait mongo && docker compose up mongo-init   # the import also loads alerts into MongoDB
+python -m common.snapshot import snapshots/wikipulse-2026-12-10.tar.gz
+```
 
 ## Run
 
