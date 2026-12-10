@@ -84,7 +84,7 @@ Trade-offs (see Limitations): Wikipedia edits lag events, many notable events at
 
 **Evaluation tooling.** `eval/replay.py` (backtests into `events.replay`), `eval/portal.py` (ground truth), `eval/metrics.py` (recall, delay, volume versus an edit-count baseline), `eval/sweep.py` (grid over window / min editors / min score, plus `check` to confirm the sweep matches Spark), `eval/insights.py` (language, country, category analyses), `eval/labeling.py` (precision study).
 
-**Engineering practices.** Docker Compose stack, pinned and hashed dependencies, `ruff`, CI, git hooks that block secrets, a test suite that runs on fixtures without Kafka or internet (216 tests pass and CI on main is green), and a data snapshot export/import.
+**Engineering practices.** Docker Compose stack, pinned and hashed dependencies, `ruff`, CI, git hooks that block secrets, a test suite that runs on fixtures without Kafka or internet (293 tests pass and CI on main is green), and a data snapshot export/import.
 
 **Tests for `eval/insights.py`** (`tests/test_insights.py`). The file has 33 test functions (34 cases, because one is parametrized over two gap values). They use hand-made fixtures only, with no Kafka, MongoDB, Spark or internet, and cover:
 - *Helpers and alert preparation:* inclusive date ranges, share and rounding helpers, day filtering (the last day is included), the `entity` key (Wikidata item, else `lang:topic`), and deterministic sort order.
@@ -264,12 +264,11 @@ All from `docs/results/insights_*_live_2026-12-01_2026-12-06.json` (regenerated 
 - **Very low recall against the portal** (0.7% on all articles). Even the best-case detectable subset is 1.8%. Conclusions about which categories or languages are fastest rest on one to a few alerts.
 - **Low precision** (18.6% among the 70 judged alerts for the unfiltered detector, 95% CI 11.2% to 29.2%; 30 of 100 sampled alerts were dropped as unsure; the revert-filter replay in Section 6.3 rests on only 15 to 28 kept alerts) and **high alert volume** (about 101 English topics per day), which is not usable as a notification feed without more filtering.
 - **Ground truth is incomplete and biased.** The Current Events portal is a curated English-language list. It misses regional events, many alerts that are real but not listed are counted as wrong, and portal pages may be edited after the event. `docs/results.md` calls the 1.7% on-portal rate a lower bound of precision for this reason.
-- **Small sample and short window.** 5 to 6 days of live data, one language (`en`) for recall, no multi-month backtest in the repo (the README notes the history dump conversion "is not built yet").
+- **Small sample and short window.** 5 to 6 days of live data, one language (`en`) for recall. The history conversion is built (T2, `batch/history*.py`, benchmark in `docs/benchmarks.md`); the remaining gap is a month backtest through the detector.
 - **Baselines are thin.** Alerts before 2026-12-04T21:46Z used the default baseline (mean 0.5, std 1.0), which flags many low-activity pages; learned baselines cover only days of history; topics with fewer than 5 events keep the default.
 - **Cannot see many events.** Event types that produce few concurrent edits (see the ceiling table) are invisible to a burst detector.
 - **Enrichment gaps.** 38% of alerted topics have no country; those without a Wikidata ID cannot be linked across languages.
 - **Metadata change between runs.** The revert filter was switched on during the live run, so metrics before and after are not from identical settings.
-- **Documentation drift.** The README says the revert filter is off by default and metrics are "not built yet", while `config.yaml` has it on and `eval/metrics.py` plus results exist.
 - **Operational.** Single-node Docker; Kafka and MongoDB have no auth (loopback only); laptop sleep creates data gaps (called out in `docs/PLAN.md` risks); the detector reads baselines only at startup.
 
 ---
@@ -284,7 +283,7 @@ Ordered by expected impact, grounded in the results above:
 4. **Improve baselines**: longer history, seasonality (hour of week), and a better default for new pages; consider shrinking toward language-level priors.
 5. **Quantify the ceiling.** Extend the "how much could any burst detector catch" analysis to other windows and to multi-day attention to decide whether a different signal (page views, links, new-page creation) is needed.
 6. **Extend the language set** and run recall evaluation per language (needs non-English portals or Wikidata-linked ground truth).
-7. **Scale and benchmark**: run the history replay on Dataproc/HDFS, finish the batch history conversion, and publish the MapReduce versus Spark benchmark promised in `docs/PLAN.md`.
+7. **Scale**: the history conversion and the MapReduce versus Spark benchmark are done (T2, `docs/benchmarks.md`); what remains is running the history replay on Dataproc/HDFS.
 8. **Add a second stream** (Bluesky, see Section 10) to test whether combining sources improves recall.
 9. **Hardening**: auth on Kafka and MongoDB if ever exposed, alert on collector or detector stalls, update README to match config.
 

@@ -23,9 +23,16 @@
       "last_day": "2026-11-30",
       "longest_consecutive_days": 30,
       "rows": 348537
+    },
+    "fr": {
+      "days": 30,
+      "first_day": "2026-11-01",
+      "last_day": "2026-11-30",
+      "longest_consecutive_days": 30,
+      "rows": 650984
     }
   },
   "problems": {},
-  "rows": 4710004,
+  "rows": 5360988,
   "valid_percent": 100.0
 }
