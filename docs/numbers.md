@@ -61,8 +61,9 @@ after the switch.
 ## Tuning sweep and the revert filter (Nov 30 to Dec 4)
 
 `python -m eval.sweep grid --start 2026-11-30 --end 2026-12-04 --window 10,15,30 --min-users 2,3,4,5 --min-score 4,5,6,8,10`
-writes `docs/sweep.md` and `docs/results/sweep_2026-11-30_2026-12-04.json`. Add `--ignore-reverts` for
-`docs/sweep_no_reverts.md` (its grid is the default one, so fewer rows).
+writes `docs/sweep.md` and `docs/results/sweep_2026-11-30_2026-12-04.json` when run with `--no-ignore-reverts` (the sweep's
+default follows `detection.ignore_revert_edits` in `config.yaml`, which is on for the live run, so say it explicitly). With
+`--ignore-reverts` it writes `docs/sweep_no_reverts.md` (its grid is the default one, so fewer rows).
 
 | Number | Value |
 |---|---|
@@ -70,8 +71,38 @@ writes `docs/sweep.md` and `docs/results/sweep_2026-11-30_2026-12-04.json`. Add 
 | Recall, detectable (English) | 1 of 134 in both |
 | Delay median / 90th percentile | 6.5 / 12.1 min counting reverts, 10.0 / 12.8 min ignoring them |
 
-`python -m eval.sweep check --day 2026-12-05 --ignore-reverts` confirms the sweep gives the same alerts as the Spark
+`python -m eval.sweep check --day 2026-12-05 --ignore-reverts` (or `--no-ignore-reverts`) confirms the sweep gives the same alerts as the Spark
 job (267 and 267 on Dec 5); the committed reports are `docs/results/sweep_check_*_no_reverts.json`.
+
+## Backtest on a month of history (Nov 15 to Nov 29, 15 days)
+
+History comes from the MediaWiki history dumps, converted by `batch.history` (release `history-2026-11`: 5,360,988 rows,
+en/es/de/fr, users hashed with the team salt; on Nov 30 every live editor hash also appears in the history, so the salt
+matches). Baselines are learned from Nov 1 to Nov 14 only; the scored days are never seen by them.
+
+```bash
+python -m batch.baselines --input data/events_history --start 2026-11-01 --end 2026-11-15 --output data/baselines_nov
+python -m eval.backtest --events data/events_history --baselines data/baselines_nov --start 2026-11-15 --end 2026-11-29
+python -m eval.backtest --events data/events_history --baselines data/baselines_nov --start 2026-11-15 --end 2026-11-29 --ignore-reverts
+python -m eval.sweep check --day 2026-11-20 --events data/events_history --baselines data/baselines_nov --no-ignore-reverts   # and --ignore-reverts
+```
+
+They write `docs/backtest.md` and `docs/backtest_no_reverts.md`, and `docs/results/backtest_2026-11-15_2026-11-29[_no_reverts].json`.
+The Spark job and the sweep give identical alerts on Nov 20: 210 and 210 counting reverts, 89 and 89 ignoring them.
+
+| Measure (English portal, 1,430 articles; 518 detectable) | Reverts counted | Reverts ignored |
+|---|---|---|
+| Alert topics per day, English | 74.7 | 31.5 |
+| Recall, all portal articles | 1.8% (26 of 1,430) | 1.6% (23 of 1,430) |
+| Recall, detectable | 5.0% (26 of 518) | 4.4% (23 of 518) |
+| Edit-count baseline at matched volume | 10+ edits (+20% volume): 0.6% / 1.5% (8 hits); 11+ edits (-17%): 0.4% / 1.0% (5 hits) | 13+ edits (+9%): 0.1% / 0.2% (1 hit) |
+| Delay, all alerts, median / 90th percentile | 7.8 / 12.1 min (n=1,121) | 9.6 / 12.5 min (n=473) |
+| Alerts that are on the portal (lower bound of precision) | 2.7% | 6.1% |
+
+Portal articles with at least 1 / 3 / 5 / 8 edits in 15 minutes: 518 (36.2%) / 121 (8.5%) / 49 (3.4%) / 19 (1.3%). Titles
+resolved: 1,320 of 1,321. Caveats: no labels exist for November, so there is no precision figure, only the on-portal rate (a
+lower bound); the portal is an incomplete ground truth; history flags bots from the dump's historical field (29% of rows), the
+live collector from the stream's `bot` flag; Het's own check puts the history within 0.71% of the live archive on Nov 30.
 
 ## Baselines barely matter
 
