@@ -118,3 +118,14 @@ def test_missing_summaries_and_other_languages_are_never_treated_as_reverts(spar
     rows += [_ev(10 + i, "Seite", u, "2026-11-01T12:01:00Z", lang="de", text="Quelle ergänzt") for i, u in enumerate("abcde")]
     assert {a["topic"] for a in _alerts(spark, rows, ignore_reverts=True)} == {"Page", "Seite"}
 
+
+
+def test_a_micro_batch_is_bounded_so_a_backlog_is_read_in_slices():
+    from streaming.detect import kafka_read_options
+
+    opts = kafka_read_options(CFG, "events.replay", "earliest")
+    assert opts["subscribe"] == "events.replay" and opts["startingOffsets"] == "earliest"
+    assert int(opts["maxOffsetsPerTrigger"]) == CFG["detection"]["max_offsets_per_trigger"] > 0
+    unbounded = {**CFG, "detection": {**CFG["detection"], "max_offsets_per_trigger": 0}}
+    assert "maxOffsetsPerTrigger" not in kafka_read_options(unbounded, None, "latest")
+    assert kafka_read_options(unbounded, None, "latest")["subscribe"] == CFG["kafka"]["topics"]["events"]

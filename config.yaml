@@ -53,6 +53,7 @@ detection:
   watermark_minutes: 10           # events later than this are dropped from windows
   trigger_seconds: 30
   heartbeat_seconds: 15           # how often the detector records that it is alive and how far it has read
+  max_offsets_per_trigger: 50000  # most events one micro-batch reads (0 = unbounded). Live batches hold about 60; a long outage or a replay would otherwise load the whole backlog at once and run the 1 GB JVM out of memory
   kafka_api_timeout_seconds: 300  # how long a Kafka read may stall before the task fails (Kafka default: 60)
   shuffle_partitions: 4           # small data; Spark's default of 200 is wasteful locally
   baselines_path: data/baselines  # Parquet from batch/; missing -> default baseline for all

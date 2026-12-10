@@ -142,6 +142,22 @@ def load_baselines(
     return spark.read.parquet(path).where(F.col("window_minutes") == det["window_minutes"])
 
 
+def kafka_read_options(cfg: dict[str, Any], events_topic: str | None, starting_offsets: str) -> dict[str, str]:
+    """Options of the Kafka source. `maxOffsetsPerTrigger` bounds a micro-batch, so a backlog is read in slices."""
+    det = cfg["detection"]
+    opts = {
+        "kafka.bootstrap.servers": cfg["kafka"]["bootstrap_servers"],
+        "subscribe": events_topic or cfg["kafka"]["topics"]["events"],
+        "startingOffsets": starting_offsets,
+        "failOnDataLoss": "false",
+        # A paused machine or a slow broker should not kill the stream: wait longer before a read times out.
+        "kafka.default.api.timeout.ms": str(int(det["kafka_api_timeout_seconds"]) * 1000),
+    }
+    if int(det.get("max_offsets_per_trigger", 0)) > 0:
+        opts["maxOffsetsPerTrigger"] = str(int(det["max_offsets_per_trigger"]))
+    return opts
+
+
 def run(
     cfg: dict[str, Any],
     *,
@@ -160,16 +176,7 @@ def run(
     baselines = load_baselines(spark, cfg, baselines_path)
     sink = AlertSink.from_config(cfg, run_id, enrich=enrich)
 
-    raw = (
-        spark.readStream.format("kafka")
-        .option("kafka.bootstrap.servers", cfg["kafka"]["bootstrap_servers"])
-        .option("subscribe", events_topic or cfg["kafka"]["topics"]["events"])
-        .option("startingOffsets", starting_offsets)
-        .option("failOnDataLoss", "false")
-        # A paused machine or a slow broker should not kill the stream: wait longer before a read times out.
-        .option("kafka.default.api.timeout.ms", str(int(det["kafka_api_timeout_seconds"]) * 1000))
-        .load()
-    )
+    raw = spark.readStream.format("kafka").options(**kafka_read_options(cfg, events_topic, starting_offsets)).load()
     events = (
         parse_events(raw, ignore_reverts=bool(det.get("ignore_revert_edits", False)))
         .withWatermark("ts", f"{det['watermark_minutes']} minutes")
@@ -225,9 +232,13 @@ def main() -> None:
     p.add_argument("--baselines-path", help='baselines Parquet dir, or "none" for the default baseline')
     p.add_argument("--no-wikidata", action="store_true", help="skip the Wikidata lookup (use for fast replays)")
     p.add_argument("--trigger-seconds", type=float, help="micro-batch interval (default: config; the demo uses 5)")
+    p.add_argument("--max-offsets-per-trigger", type=int, help="most events one micro-batch reads (default: config; 0 = unbounded)")
     args = p.parse_args()
+    cfg = load_config()
+    if args.max_offsets_per_trigger is not None:
+        cfg["detection"]["max_offsets_per_trigger"] = args.max_offsets_per_trigger
     run(
-        load_config(),
+        cfg,
         run_id=args.run_id,
         starting_offsets=args.starting_offsets,
         events_topic=args.events_topic,

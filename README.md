@@ -69,6 +69,7 @@ python -m common.snapshot export snapshots/wikipulse.tar.gz          # share dat
 python -m common.snapshot import snapshots/wikipulse.tar.gz          # load a teammate's snapshot (needs MongoDB up)
 scripts/refresh_baselines.sh                                         # rebuild baselines from complete days and restart the detector
 scripts/daily.sh                                                     # all of the daily upkeep: alert backfill, baselines, fresh snapshot
+scripts/system_test.sh                                               # end-to-end test: history -> Kafka -> Spark job -> MongoDB, compared with the replay (own topic and run id)
 ```
 
 The detector reads baselines at startup, so restart it after regenerating them (the refresh script does).
