@@ -32,9 +32,20 @@ uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock
 cp .env.example .env            # then fill in WIKIPULSE_SALT and WIKIPULSE_CONTACT_EMAIL
 git config core.hooksPath .githooks   # local checks: no secrets, no AI-tool files
+source .venv/bin/activate             # the commands below use this environment's python
 ```
 
 `.env` is git-ignored. Wikimedia requires a real contact email in the User-Agent, so use your own.
+
+The team's recorded data (events archive, ground truth, baselines, alerts) is published as a GitHub release.
+The demo, the metrics and the sweep need it:
+
+```bash
+gh release list                                    # pick the newest "Data snapshot", e.g. data-2026-12-10
+gh release download data-2026-12-10 -D snapshots
+docker compose up -d --wait mongo && docker compose up mongo-init   # the import also loads alerts into MongoDB
+python -m common.snapshot import snapshots/wikipulse-2026-12-10.tar.gz
+```
 
 ## Run
 
@@ -69,11 +80,12 @@ python -m common.snapshot export snapshots/wikipulse.tar.gz          # share dat
 python -m common.snapshot import snapshots/wikipulse.tar.gz          # load a teammate's snapshot (needs MongoDB up)
 scripts/refresh_baselines.sh                                         # rebuild baselines from complete days and restart the detector
 scripts/daily.sh                                                     # all of the daily upkeep: alert backfill, baselines, fresh snapshot
+scripts/system_test.sh                                               # end-to-end test: history -> Kafka -> Spark job -> MongoDB, compared with the replay (own topic and run id)
 ```
 
 The detector reads baselines at startup, so restart it after regenerating them (the refresh script does).
 
-To stop counting revert-like edits (undo, rollback, vandalism cleanup; see `common/reverts.py`), set `detection.ignore_revert_edits: true` in `config.yaml` and restart the detector. It is on in `config.yaml` (the live run since 2026-12-08); set it to `false` to count them again. `python -m eval.sweep grid --start D --end D --ignore-reverts` shows what it would do to alert volume, recall and delay, and `python -m eval.sweep check --day D --ignore-reverts` confirms the sweep still matches the Spark job with it on. For a run made with it on, pass `--ignore-reverts` to `python -m eval.metrics` too, so delay is replayed the way the detector counted.
+To stop counting revert-like edits (undo, rollback, vandalism cleanup; see `common/reverts.py`), set `detection.ignore_revert_edits: true` in `config.yaml` and restart the detector. It is on in `config.yaml` (the live run since 2026-12-08); set it to `false` to count them again. `python -m eval.sweep grid --start D --end D --ignore-reverts` (or `--no-ignore-reverts`, since the default follows `config.yaml`) shows what it would do to alert volume, recall and delay, and `python -m eval.sweep check --day D --ignore-reverts` confirms the sweep still matches the Spark job with it on. For a run made with it on, pass `--ignore-reverts` to `python -m eval.metrics` too, so delay is replayed the way the detector counted.
 
 ## Develop
 

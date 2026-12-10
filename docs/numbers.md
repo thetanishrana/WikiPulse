@@ -61,8 +61,9 @@ after the switch.
 ## Tuning sweep and the revert filter (Nov 30 to Dec 4)
 
 `python -m eval.sweep grid --start 2026-11-30 --end 2026-12-04 --window 10,15,30 --min-users 2,3,4,5 --min-score 4,5,6,8,10`
-writes `docs/sweep.md` and `docs/results/sweep_2026-11-30_2026-12-04.json`. Add `--ignore-reverts` for
-`docs/sweep_no_reverts.md` (its grid is the default one, so fewer rows).
+writes `docs/sweep.md` and `docs/results/sweep_2026-11-30_2026-12-04.json` when run with `--no-ignore-reverts` (the sweep's
+default follows `detection.ignore_revert_edits` in `config.yaml`, which is on for the live run, so say it explicitly). With
+`--ignore-reverts` it writes `docs/sweep_no_reverts.md` (its grid is the default one, so fewer rows).
 
 | Number | Value |
 |---|---|
@@ -70,12 +71,60 @@ writes `docs/sweep.md` and `docs/results/sweep_2026-11-30_2026-12-04.json`. Add 
 | Recall, detectable (English) | 1 of 134 in both |
 | Delay median / 90th percentile | 6.5 / 12.1 min counting reverts, 10.0 / 12.8 min ignoring them |
 
-`python -m eval.sweep check --day 2026-12-05 --ignore-reverts` confirms the sweep gives the same alerts as the Spark
+`python -m eval.sweep check --day 2026-12-05 --ignore-reverts` (or `--no-ignore-reverts`) confirms the sweep gives the same alerts as the Spark
 job (267 and 267 on Dec 5); the committed reports are `docs/results/sweep_check_*_no_reverts.json`.
+
+## Backtest on a month of history (Nov 15 to Nov 29, 15 days)
+
+History comes from the MediaWiki history dumps, converted by `batch.history` (release `history-2026-11`: 5,360,988 rows,
+en/es/de/fr, users hashed with the team salt; on Nov 30 every live editor hash also appears in the history, so the salt
+matches). Baselines are learned from Nov 1 to Nov 14 only; the scored days are never seen by them.
+
+```bash
+python -m batch.baselines --input data/events_history --start 2026-11-01 --end 2026-11-15 --output data/baselines_nov
+python -m eval.backtest --events data/events_history --baselines data/baselines_nov --start 2026-11-15 --end 2026-11-29
+python -m eval.backtest --events data/events_history --baselines data/baselines_nov --start 2026-11-15 --end 2026-11-29 --ignore-reverts
+python -m eval.sweep check --day 2026-11-20 --events data/events_history --baselines data/baselines_nov --no-ignore-reverts   # and --ignore-reverts
+```
+
+They write `docs/backtest.md` and `docs/backtest_no_reverts.md`, and `docs/results/backtest_2026-11-15_2026-11-29[_no_reverts].json`.
+The Spark job and the sweep give identical alerts on Nov 20: 210 and 210 counting reverts, 89 and 89 ignoring them.
+
+| Measure (English portal, 1,430 articles; 518 detectable) | Reverts counted | Reverts ignored |
+|---|---|---|
+| Alert topics per day, English | 74.7 | 31.5 |
+| Recall, all portal articles | 1.8% (26 of 1,430) | 1.6% (23 of 1,430) |
+| Recall, detectable | 5.0% (26 of 518) | 4.4% (23 of 518) |
+| Edit-count baseline at matched volume | 10+ edits (+20% volume): 0.6% / 1.5% (8 hits); 11+ edits (-17%): 0.4% / 1.0% (5 hits) | 13+ edits (+9%): 0.1% / 0.2% (1 hit) |
+| Delay, all alerts, median / 90th percentile | 7.8 / 12.1 min (n=1,121) | 9.6 / 12.5 min (n=473) |
+| Alerts that are on the portal (lower bound of precision) | 2.7% | 6.1% |
+
+Portal articles with at least 1 / 3 / 5 / 8 edits in 15 minutes: 518 (36.2%) / 121 (8.5%) / 49 (3.4%) / 19 (1.3%). Titles
+resolved: 1,320 of 1,321. Caveats: no labels exist for November, so there is no precision figure, only the on-portal rate (a
+lower bound); the portal is an incomplete ground truth; history flags bots from the dump's historical field (29% of rows), the
+live collector from the stream's `bot` flag; Het's own check puts the history within 0.71% of the live archive on Nov 30.
+
+## System test: the streaming job on history (Nov 15 to Nov 17)
+
+`scripts/system_test.sh` replays three days of history (535,728 events) through Kafka into the real Spark job and compares
+what it stores in MongoDB with the pandas replay (`eval/system_check.py`). It uses its own topic, run id and checkpoint, so
+the live run is untouched, and it cleans up. It ends with `SYSTEM TEST OK` or `SYSTEM TEST FAILED: <reason>`
+(`docs/results/system_test_2026-11-15_2026-11-17.json` holds the last report).
+
+| Check | Result |
+|---|---|
+| Alert windows, replay vs streaming job | 420 and 420, identical: same windows, event counts, editor counts and scores |
+| Micro-batches of at most 50,000 events (config default) | identical |
+| Micro-batches of at most 3,000 events (about 180 batches, a hard test of the watermark) | identical |
+| Events delivered to Kafka | 535,728 of 535,728 (the topic offsets add up) |
+
+The first run of this test crashed the job with `OutOfMemoryError`: it read the whole backlog as one micro-batch and
+535,000 events overflowed the 1 GB JVM heap. The same would have happened after a long outage on the live detector. The
+source now reads at most `detection.max_offsets_per_trigger` (50,000) events per batch; a live batch holds about 60.
 
 ## Baselines barely matter
 
-`data/baselines` has 29,856 rows and only 60 have `std_count` above the detector's `min_std` of 1.0:
+`data/baselines` (rebuilt 2026-12-10) has 45,763 rows and only 48 have `std_count` above the detector's `min_std` of 1.0 (the 2026-12-07 build had 29,856 rows and 60). The counts move with each rebuild; the conclusion does not:
 
 ```bash
 .venv/bin/python -I -c "import pyarrow.dataset as ds; b=ds.dataset('data/baselines',format='parquet',partitioning='hive').to_table().to_pandas(); print(len(b), int((b.std_count>1).sum()))"
@@ -88,3 +137,12 @@ With the default baseline (mean 0.5, std 1.0) a score of 4 needs at least 5 edit
 
 Market sizing and pricing in the report are external sources, not WikiPulse results. The demo hour
 (Dec 1, 17:00 to 18:00 UTC) was chosen because 4 of its 5 alerts were labeled real: it illustrates, it does not measure.
+
+## Audit, 2026-12-10
+
+Every figure in `docs/report.md` and the deck (`slides/presentation.pptx`, as of #28) was checked against the files above.
+
+- **Matches its source:** the results table in 6.1, the ceiling table, the sweep table in 6.4, the precision and agreement figures, the filter-versus-labels table, section 7 (insights), the deck's recall, delay, volume, precision and ceiling charts, and the "real alert" example on slide 6 (Cade Klubnik, en, 2026-11-30: peak 6 edits by 3 people, score 5.5).
+- **Out of date when checked, fixed here:** the staleness badge is 90 minutes, not 45 (report 4 and the runbook); the baselines counts moved after the 2026-12-10 rebuild.
+- **Out of date, owned by others:** test count 216 is now 293 (report line 87; deck slides 1 and 7); "4.7M history rows" becomes 5.36M once the French rows are in `docs/benchmarks.md` (slide 7); report lines about history conversion not being built (sections 8 and 9); deck slide 5 (baselines count) and slide 6 ("45 minutes").
+- **Cannot be checked from the repo:** the market sizing, vendor pricing and competitor claims (report section 2 and deck slide 3).

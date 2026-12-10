@@ -62,3 +62,16 @@ def test_partition_with_a_single_file_is_untouched(tmp_path):
     write_batch([_ev(1, "2026-12-01T09:00:00Z")], tmp_path)
     (part,) = tmp_path.glob("source=*/lang=*/date=*")
     assert compact_partition(part) == 0
+
+
+def test_the_compaction_temporary_file_is_hidden_so_readers_skip_it(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    import pyarrow.parquet as pq
+
+    _fill(tmp_path)
+    seen = []
+    real = pq.write_table
+    monkeypatch.setattr(pq, "write_table", lambda table, where, **kw: (seen.append(Path(where).name), real(table, where, **kw))[1])
+    compact_old_days(tmp_path, grace_hours=6, now=datetime(2026, 12, 3, tzinfo=UTC))
+    assert seen and all(name.startswith(".") and name.endswith(".tmp") for name in seen)

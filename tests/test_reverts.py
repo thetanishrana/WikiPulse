@@ -34,3 +34,32 @@ def test_spark_gives_the_same_answers_as_plain_python(spark):
     got = {r.i: r.r for r in df.select("i", spark_is_revert(F.col("lang"), F.col("text")).alias("r")).collect()}
     wrong = [(CASES[i][0], CASES[i][1]) for i, expected in enumerate(c[2] for c in CASES) if got[i] is not expected]
     assert wrong == []
+
+
+# ---- the patterns describe Wikipedia edit summaries only
+OTHER_SOURCE = [("bluesky", "en", "Reverted: this take aged badly"), ("bluesky", "fr", "annulation de la modification, quelle histoire"),
+                ("wikipedia", "en", "Reverted: this take aged badly")]
+
+
+def test_a_post_from_another_source_is_never_a_revert():
+    assert is_revert("en", "Reverted edits by x", "bluesky") is False
+    assert is_revert("en", "Reverted edits by x", "wikipedia") is True
+    assert is_revert("en", "Reverted edits by x") is True               # the default is Wikipedia
+
+
+def test_pandas_applies_the_source_when_the_frame_has_one_and_assumes_wikipedia_when_it_does_not():
+    df = pd.DataFrame(OTHER_SOURCE, columns=["source", "lang", "text"])
+    assert revert_mask(df).tolist() == [False, False, True]
+    assert revert_mask(df.drop(columns="source")).tolist() == [True, True, True]
+    assert len(drop_reverts(df)) == 2
+
+
+def test_spark_applies_the_source_like_python_and_pandas(spark):
+    from pyspark.sql import functions as F
+
+    df = spark.createDataFrame([(i, *row) for i, row in enumerate(OTHER_SOURCE)], "i int, source string, lang string, text string")
+    got = {r.i: r.r for r in df.select("i", spark_is_revert(F.col("lang"), F.col("text"), F.col("source")).alias("r")).collect()}
+    assert [got[i] for i in range(len(OTHER_SOURCE))] == [False, False, True]
+    from streaming.detect import without_reverts
+
+    assert sorted(r.i for r in without_reverts(df).select("i").collect()) == [0, 1]

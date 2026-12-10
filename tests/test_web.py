@@ -115,3 +115,30 @@ def test_the_page_never_injects_untrusted_html():
 def test_health_checks_work_with_head_requests():
     client = _client()[0]
     assert client.head("/").status_code == 200 and client.head("/healthz").status_code == 200
+
+
+def test_the_detector_heartbeat_is_passed_to_the_page_for_the_live_run_only():
+    beat = {"run_id": "fixture", "at": "2026-11-01T12:29:50Z", "newest_event": "2026-11-01T12:29:40.000Z", "batch": 7}
+    asked = []
+
+    def health(run):
+        asked.append(run)
+        return beat
+
+    client, _ = _client(health=health, stale_event_minutes=7.0, stale_detector_seconds=120.0)
+    body = client.get("/api/stories").json()
+    assert body["health"] == {"detectorAt": "2026-11-01T12:29:50Z", "newestEvent": "2026-11-01T12:29:40.000Z",
+                              "staleEventMinutes": 7.0, "staleDetectorSeconds": 120.0}
+    assert client.get("/api/stories?run=other-run").json()["health"] is None      # a replay has no live detector
+    assert asked == ["fixture"]
+
+
+def test_without_a_heartbeat_the_page_gets_none_and_falls_back_to_alert_silence():
+    assert _client()[0].get("/api/stories").json()["health"] is None
+    assert _client(health=lambda run: None)[0].get("/api/stories").json()["health"] is None
+
+
+def test_the_page_warns_from_the_heartbeat_not_from_alert_silence():
+    js = (Path(__file__).parent.parent / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    for needed in ("Detector not responding", "No new edits for", "staleDetectorSeconds", "staleEventMinutes", "detectorAt"):
+        assert needed in js, needed

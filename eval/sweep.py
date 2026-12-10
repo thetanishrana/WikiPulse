@@ -405,15 +405,16 @@ def main() -> None:
     g.add_argument("--target", type=float, default=60, help="alert topics per day, all languages")
     g.add_argument("--resolve-titles", action="store_true", help="resolve portal titles through Wikipedia first")
     g.add_argument("--out", type=Path, default=None,
-                   help="markdown report (default docs/sweep.md, or docs/sweep_no_reverts.md with --ignore-reverts)")
+                   help="markdown report (default docs/sweep.md, or docs/sweep_no_reverts.md when reverts are ignored)")
     c = sub.add_parser("check", help="compare the sweep with the Spark job on one day")
     c.add_argument("--day", required=True, type=date.fromisoformat)
     c.add_argument("--alerts", type=Path, help="JSONL of stored alert documents to compare with as well")
     c.add_argument("--run-id", help="compare with this run's alerts in MongoDB as well")
     for sp in (g, c):
         sp.add_argument("--events", default=cfg["archiver"]["output_dir"])
-        sp.add_argument("--ignore-reverts", action="store_true", default=bool(det.get("ignore_revert_edits", False)),
-                        help="do not count revert-like edits (undo, rollback, vandalism cleanup); default: detection.ignore_revert_edits")
+        sp.add_argument("--ignore-reverts", action=argparse.BooleanOptionalAction, default=bool(det.get("ignore_revert_edits", False)),
+                        help="do not count revert-like edits (undo, rollback, vandalism cleanup). Default: detection.ignore_revert_edits "
+                             "from config.yaml, which is on for the live run; pass --no-ignore-reverts to count them")
         sp.add_argument("--baselines", default=det["baselines_path"], help='Parquet dir, or "none" for the default baseline')
     args = p.parse_args()
     baselines = None if args.baselines == "none" else args.baselines

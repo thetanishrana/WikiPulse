@@ -41,6 +41,7 @@ mongo:
   uri: mongodb://127.0.0.1:27017
   database: wikipulse
   alerts_collection: alerts
+  heartbeat_collection: heartbeat   # one document per run: when the detector last reported in and the newest event time it has processed
 
 detection:
   window_minutes: 15
@@ -51,6 +52,8 @@ detection:
   ignore_revert_edits: true       # do not count revert-like edits (undo, rollback, vandalism cleanup); see common/reverts.py. On for the live run since 2026-12-08T15:50Z; earlier alerts counted them
   watermark_minutes: 10           # events later than this are dropped from windows
   trigger_seconds: 30
+  heartbeat_seconds: 15           # how often the detector records that it is alive and how far it has read
+  max_offsets_per_trigger: 50000  # most events one micro-batch reads (0 = unbounded). Live batches hold about 60; a long outage or a replay would otherwise load the whole backlog at once and run the 1 GB JVM out of memory
   kafka_api_timeout_seconds: 300  # how long a Kafka read may stall before the task fails (Kafka default: 60)
   shuffle_partitions: 4           # small data; Spark's default of 200 is wasteful locally
   baselines_path: data/baselines  # Parquet from batch/; missing -> default baseline for all
@@ -129,6 +132,7 @@ wikidata:
   cooldown_seconds: 60            # after a failed lookup, skip enrichment this long so alerts keep flowing
   heal_interval_seconds: 120      # how often the alert sink retries earlier windows that still lack a Wikidata ID
   heal_hours: 24                  # ...looking back this far
+  heal_retry_hours: 6             # a topic healing found no Wikidata item for is not tried again this long (so it cannot starve the others)
   country_properties: [P17, P27, P495]   # country, citizenship, country of origin; first found wins
 
 web:
@@ -136,4 +140,6 @@ web:
   port: 8000
   run: live                       # the run shown by default; ?run=<name> shows another (a replay or backtest)
   cache_seconds: 5                # many viewers share one computation per few seconds
-  stale_alert_minutes: 90         # no alert window for this long on the live run: the badge warns the pipeline may be down (with revert edits ignored, quiet gaps of 60+ minutes happen a few times a day, and one reached 180 overnight)
+  stale_event_minutes: 10         # the live page warns when the newest edit the detector has processed is older than this
+  stale_detector_seconds: 180     # ...or when the detector has not reported in for this long
+  stale_alert_minutes: 90         # fallback only, for a run with no detector heartbeat: no alert window for this long (with revert edits ignored, quiet gaps of 60+ minutes happen a few times a day, and one reached 180 overnight)

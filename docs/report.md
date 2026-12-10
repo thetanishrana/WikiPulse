@@ -18,7 +18,7 @@ What exists and works end to end:
 - A privacy-conscious schema (usernames are salted SHA-256 hashes) and a documented contract (`docs/CONTRACTS.md`).
 
 What the evidence says about quality (honest reading):
-- **Recall against the Current Events portal is very low**: 0.7% of 441 portal articles (1.8% of the 169 "detectable" ones) on the 6-day live run. This is above, but in the same range as, a simple edit-count baseline (0.4% / 1.2%).
+- **Recall against the Current Events portal is very low**: 0.7% of 441 portal articles (1.8% of the 169 "detectable" ones) on the 6-day live run. This is above, but in the same range as, a simple edit-count baseline (0.4% / 1.2%). A 15-day backtest on converted history is a much larger test (Section 6.5): 1.8% of 1,430 portal articles, or 5.0% of the 518 detectable ones, against 0.6% / 1.5% for an edit-count rule at similar volume.
 - **Delay is short** when it fires: median 6.4 min, 90th percentile 11.9 min from the first edit in the window (n=607 alerts).
 - **Precision is low**: in a 100-alert hand-labeled sample, 30 alerts were dropped because at least one labeler said unsure. Of the 70 remaining, 13 were judged real events and 57 not events, giving 18.6% precision (95% CI 11.2% to 29.2%). Labeler agreement on those 70 was 0.86 (Cohen's kappa 0.63). This is the unfiltered detector. Replaying Dec 1 to 5 with the revert filter that live has used since 2026-12-08, 64% of the kept alerts (18 of 28) were real on one labeler's labels and 73% (11 of 15) under the two-labeler rule. The intervals are wide (about 39% to 89%) and the sample is Dec 1 to 4 (Section 6.3).
 - **Alert volume is high** (about 101 English alert topics per day on the live run) because the config was tuned for sensitivity, and revert-like edits inflated it. Ignoring them cut the sweep's volume from 132.6 to 41.8 topics per day at the same recall.
@@ -75,16 +75,16 @@ Trade-offs (see Limitations): Wikipedia edits lag events, many notable events at
 - Score: `score = (event_count - baseline_mean) / max(baseline_std, min_std)`.
 - Alert rule: `unique_users >= 3` and `score >= 4.0`.
 - Baselines: per-topic mean and standard deviation from the Parquet archive (`batch/baselines.py`); topics with too little history get a default baseline (mean 0.5, std 1.0; `min_std` 1.0).
-- In practice the learned baselines barely change the rule: only 60 of 29,856 have a standard deviation above the `min_std` floor, so the effective rule is at least 5 edits by 3 human editors in 15 minutes, baselines or not.
+- In practice the learned baselines barely change the rule: only 48 of 45,763 (baselines rebuilt 2026-12-10; 60 of 29,856 on 2026-12-07) have a standard deviation above the `min_std` floor, so the effective rule is at least 5 edits by 3 human editors in 15 minutes, baselines or not.
 - Optional revert filter: with `ignore_revert_edits: true`, revert-like edits (undo, rollback, vandalism cleanup; `common/reverts.py`) are not counted. **In the current `config.yaml` this is `true`, enabled for the live run since 2026-12-08T15:50Z; alerts before that counted reverts.** (The README still says it is off by default.)
 - Enrichment: alerted topics get a Wikidata ID and country via the MediaWiki API and SPARQL, cached in MongoDB, best effort and never blocking alerts.
 - Output: alerts go to Kafka `alerts` and are upserted into MongoDB (`wikipulse.alerts`, unique on `(run_id, alert_id)`), so replays and retries never duplicate.
 
-**Serving.** FastAPI app (`web/`) on port 8000 groups alerts into stories (`dashboard/stories.py`) ranked by heat, with a staleness badge if no alert window appears for 45 minutes. An earlier Streamlit dashboard also exists.
+**Serving.** FastAPI app (`web/`) on port 8000 groups alerts into stories (`dashboard/stories.py`) ranked by heat, with a staleness badge if no alert window appears for 90 minutes (`web.stale_alert_minutes`; raised from 45 because with revert-like edits ignored, quiet gaps of 60 minutes or more happen a few times a day). An earlier Streamlit dashboard also exists.
 
-**Evaluation tooling.** `eval/replay.py` (backtests into `events.replay`), `eval/portal.py` (ground truth), `eval/metrics.py` (recall, delay, volume versus an edit-count baseline), `eval/sweep.py` (grid over window / min editors / min score, plus `check` to confirm the sweep matches Spark), `eval/insights.py` (language, country, category analyses), `eval/labeling.py` (precision study).
+**Evaluation tooling.** `eval/replay.py` (backtests into `events.replay`), `eval/portal.py` (ground truth), `eval/metrics.py` (recall, delay, volume versus an edit-count baseline), `eval/sweep.py` (grid over window / min editors / min score, plus `check` to confirm the sweep matches Spark), `eval/insights.py` (language, country, category analyses), `eval/labeling.py` (precision study), `eval/backtest.py` (month-long backtest on converted history).
 
-**Engineering practices.** Docker Compose stack, pinned and hashed dependencies, `ruff`, CI, git hooks that block secrets, a test suite that runs on fixtures without Kafka or internet (216 tests pass and CI on main is green), and a data snapshot export/import.
+**Engineering practices.** Docker Compose stack, pinned and hashed dependencies, `ruff`, CI, git hooks that block secrets, a test suite that runs on fixtures without Kafka or internet (293 tests pass and CI on main is green), and a data snapshot export/import.
 
 **Tests for `eval/insights.py`** (`tests/test_insights.py`). The file has 33 test functions (34 cases, because one is parametrized over two gap values). They use hand-made fixtures only, with no Kafka, MongoDB, Spark or internet, and cover:
 - *Helpers and alert preparation:* inclusive date ranges, share and rounding helpers, day filtering (the last day is included), the `entity` key (Wikidata item, else `lang:topic`), and deterministic sort order.
@@ -237,7 +237,29 @@ Source: `docs/sweep.md` and `docs/sweep_no_reverts.md`, 5 days (2026-11-30 to 20
 
 Reading: with reverts counted, current thresholds miss the 60-per-day target (132.6/day). Ignoring reverts cuts volume by about 68% with no recall loss in this sample. Raising the score to 6 or more drops recall to zero in this sample. Delay is dominated by window length. Recall differences are measured on a single detectable hit, so no setting can be called better on recall.
 
-### 6.5 Output artifacts present in the repo
+### 6.5 Backtest on a month of history
+
+The live results cover six days and three recalled articles, too few to separate detectors. This section repeats the evaluation on 15 days of converted history, the largest test the project has.
+
+**Method.** History comes from the MediaWiki history dumps, converted by `batch/history.py` (release `history-2026-11`: 5,360,988 rows for en, es, de and fr, users hashed with the team salt; within 0.7% of the live archive on Nov 30, see `docs/benchmarks.md`). Baselines were learned only from Nov 1 to Nov 14 (63,900 baselines), so the scored days are never seen by them. Alerts were recomputed for Nov 15 to Nov 29 with the detector's rule, using the tuning sweep's replay of it, and scored by the same code as Section 6.1: recall on the Current Events portal (1,430 English articles, 518 detectable), delay, alert volume, and the English edit-count baseline at matched volume. On Nov 20 the Spark job and the replay give identical alerts, 210 and 210 counting reverts and 89 and 89 ignoring them. Commands and files: `docs/numbers.md`, `docs/backtest.md`, `docs/backtest_no_reverts.md`.
+
+| Measure (English) | Reverts counted | Reverts ignored (the live setting since 2026-12-08) |
+|---|---|---|
+| Alert topics per day | 74.7 | 31.5 |
+| Recall, all portal articles | 1.8% (26 of 1,430) | 1.6% (23 of 1,430) |
+| Recall, detectable articles | 5.0% (26 of 518) | 4.4% (23 of 518) |
+| Edit-count baseline at matched volume, recall all / detectable | 10+ edits (+20% volume): 0.6% / 1.5% (8 articles); 11+ edits (-17%): 0.4% / 1.0% (5 articles) | 13+ edits (+9%): 0.1% / 0.2% (1 article) |
+| Delay, all alerts (median / 90th percentile) | 7.8 / 12.1 min (n=1,121) | 9.6 / 12.5 min (n=473) |
+| Alerts that are on the portal (lower bound of precision) | 2.7% | 6.1% |
+
+Reading it:
+- At similar alert volume WikiPulse recalls many times more portal articles than an edit-count rule: 26 against 8 and 5 when reverts are counted, and 23 against 1 when they are ignored. Unlike the live week, this rests on dozens of articles, not three.
+- Ignoring revert-like edits cuts English alert volume by 58% for a loss of 3 of the 26 recalled articles, and more than doubles the share of alerts that are on the portal (2.7% to 6.1%). The price is about 1.8 minutes of median delay.
+- Absolute recall is still low: 4.4% to 5.0% of detectable articles. The ceiling is the same as before: 36.2% of portal articles had any edit in a 15-minute window, 8.5% had three or more, 3.4% had five or more.
+
+Caveats: there are no labels for November, so precision is not measured here, only the on-portal rate, which is a lower bound. The portal is an incomplete ground truth. The history flags bots from the dump's historical field (29% of rows) while the live collector uses the stream's `bot` flag. The streaming job itself has not replayed the whole month; only the one-day equality check above ties the replay to it.
+
+### 6.6 Output artifacts present in the repo
 
 Insight JSON and figures for 2026-12-01 to 2026-12-06 (`docs/results/insights_*_live_2026-12-01_2026-12-06.json`, `docs/figures/insight_*.png`) are summarized in Section 7, and the tests for `eval/insights.py` are described in Section 4. Raw run files (`live_2026-12-01_2026-12-06.json`, sweep checks) are in `docs/results/`. The insights were regenerated on 2026-12-09 with `python -m eval.insights all --run-id live --start 2026-12-01 --end 2026-12-06`; the categories file now has `titles_resolved: true`, consistent with the 482 of 482 portal titles in 6.1.
 
@@ -261,15 +283,14 @@ All from `docs/results/insights_*_live_2026-12-01_2026-12-06.json` (regenerated 
 
 ## 8. Limitations
 
-- **Very low recall against the portal** (0.7% on all articles). Even the best-case detectable subset is 1.8%. Conclusions about which categories or languages are fastest rest on one to a few alerts.
+- **Very low recall against the portal** (0.7% on all articles in the live week, 1.8% in the 15-day backtest). Even the best-case detectable subset is 1.8% live and 5.0% in the backtest. Conclusions about which categories or languages are fastest rest on one to a few alerts.
 - **Low precision** (18.6% among the 70 judged alerts for the unfiltered detector, 95% CI 11.2% to 29.2%; 30 of 100 sampled alerts were dropped as unsure; the revert-filter replay in Section 6.3 rests on only 15 to 28 kept alerts) and **high alert volume** (about 101 English topics per day), which is not usable as a notification feed without more filtering.
 - **Ground truth is incomplete and biased.** The Current Events portal is a curated English-language list. It misses regional events, many alerts that are real but not listed are counted as wrong, and portal pages may be edited after the event. `docs/results.md` calls the 1.7% on-portal rate a lower bound of precision for this reason.
-- **Small sample and short window.** 5 to 6 days of live data, one language (`en`) for recall, no multi-month backtest in the repo (the README notes the history dump conversion "is not built yet").
+- **Small sample and short window.** 5 to 6 days of live data, one language (`en`) for recall. The history conversion is built (T2, `batch/history*.py`, benchmark in `docs/benchmarks.md`); the 15-day backtest in Section 6.5 replays the detector's rule (checked against the Spark job on one day), but the streaming job itself has not replayed the whole month, and no labels exist for November, so precision is not measured on it.
 - **Baselines are thin.** Alerts before 2026-12-04T21:46Z used the default baseline (mean 0.5, std 1.0), which flags many low-activity pages; learned baselines cover only days of history; topics with fewer than 5 events keep the default.
 - **Cannot see many events.** Event types that produce few concurrent edits (see the ceiling table) are invisible to a burst detector.
 - **Enrichment gaps.** 38% of alerted topics have no country; those without a Wikidata ID cannot be linked across languages.
 - **Metadata change between runs.** The revert filter was switched on during the live run, so metrics before and after are not from identical settings.
-- **Documentation drift.** The README says the revert filter is off by default and metrics are "not built yet", while `config.yaml` has it on and `eval/metrics.py` plus results exist.
 - **Operational.** Single-node Docker; Kafka and MongoDB have no auth (loopback only); laptop sleep creates data gaps (called out in `docs/PLAN.md` risks); the detector reads baselines only at startup.
 
 ---
@@ -279,12 +300,12 @@ All from `docs/results/insights_*_live_2026-12-01_2026-12-06.json` (regenerated 
 Ordered by expected impact, grounded in the results above:
 
 1. **Fix the target definition.** Add a second ground-truth source (for example Wikipedia's "In the news" or Wikinews / Wikidata recent-event items) and score precision on a larger, labeled random sample with a clearer rubric to cut the "unsure" rate.
-2. **Make revert filtering the default for all runs and re-measure** over a longer, uniform period; re-run the sweep to pick thresholds that meet the volume target (for example 15 / 3 / 4 with reverts ignored gives 41.8 topics/day, 15 / 4 / 4 gives 14.4/day).
+2. **Make revert filtering the default for all runs and re-measure** over a longer, uniform period; Section 6.5 already shows the filter cutting English alert volume by 58% for a loss of 3 of 26 recalled articles over 15 days; re-run the sweep to pick thresholds that meet the volume target (for example 15 / 3 / 4 with reverts ignored gives 41.8 topics/day, 15 / 4 / 4 gives 14.4/day).
 3. **Add features beyond raw counts**: edit-size deltas (`size_delta` is already in the schema), edit-summary keywords, cross-language co-alerting, and links from already-hot pages to detect story clusters rather than single pages.
 4. **Improve baselines**: longer history, seasonality (hour of week), and a better default for new pages; consider shrinking toward language-level priors.
 5. **Quantify the ceiling.** Extend the "how much could any burst detector catch" analysis to other windows and to multi-day attention to decide whether a different signal (page views, links, new-page creation) is needed.
 6. **Extend the language set** and run recall evaluation per language (needs non-English portals or Wikidata-linked ground truth).
-7. **Scale and benchmark**: run the history replay on Dataproc/HDFS, finish the batch history conversion, and publish the MapReduce versus Spark benchmark promised in `docs/PLAN.md`.
+7. **Scale**: the history conversion and the MapReduce versus Spark benchmark are done (T2, `docs/benchmarks.md`); what remains is running the history replay on Dataproc/HDFS.
 8. **Add a second stream** (Bluesky, see Section 10) to test whether combining sources improves recall.
 9. **Hardening**: auth on Kafka and MongoDB if ever exposed, alert on collector or detector stalls, update README to match config.
 

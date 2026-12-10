@@ -216,7 +216,26 @@
     const age = Math.max(0, Math.round((performance.now() - state.receivedAt) / 1000));
     if (state.error) { live.dataset.state = 'error'; text.textContent = `Connection lost · data from ${age < 90 ? `${age} s` : `${Math.round(age / 60)} min`} ago`; return; }
     if (!state.data.live) { live.dataset.state = 'replay'; text.textContent = `Replay · ${state.data.run}`; return; }
-    // A live run alerts every few minutes. A long silence means the pipeline may be down, not that the world is quiet.
+    // The detector reports in every few seconds with the newest edit it has read. Alerts can be rare, so their silence
+    // proves nothing; a detector that has gone quiet, or edits that stopped arriving, does.
+    const h = state.data.health;
+    if (h && h.detectorAt) {
+      const beatAge = ageMs(h.detectorAt), newest = h.newestEvent ? ageMs(h.newestEvent) : null;
+      if (beatAge > h.staleDetectorSeconds * 1000) {
+        live.dataset.state = 'stale';
+        text.textContent = `Detector not responding · last seen ${ago(beatAge).replace(' ago', '')} ago`;
+        return;
+      }
+      if (newest !== null && newest > h.staleEventMinutes * 60000) {
+        live.dataset.state = 'stale';
+        text.textContent = `No new edits for ${ago(newest).replace(' ago', '')} · pipeline may be down`;
+        return;
+      }
+      live.dataset.state = age > 60 ? 'stale' : 'live';
+      text.textContent = `Live · edits up to ${newest === null ? 'now' : ago(newest)} · ${state.data.alertWindows} alerts in 24 h`;
+      return;
+    }
+    // No heartbeat (an older detector): fall back to alert silence. A long silence may mean the pipeline is down.
     const silent = state.data.lastAlert ? ageMs(state.data.lastAlert) > state.data.staleMinutes * 60000 : state.data.alertWindows === 0;
     if (silent) {
       live.dataset.state = 'stale';

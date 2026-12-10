@@ -59,7 +59,7 @@ def write_batch(events: Iterable[dict[str, Any]], output_dir: Path | str) -> lis
         part_dir = Path(output_dir) / f"source={source}" / f"lang={lang}" / f"date={date}"
         part_dir.mkdir(parents=True, exist_ok=True)
         final = part_dir / f"part-{stamp}-{uuid.uuid4().hex[:8]}.parquet"
-        tmp = final.with_suffix(".tmp")
+        tmp = final.with_name(f".{final.name}.tmp")   # a leading dot: Spark and pyarrow skip hidden files
         pq.write_table(table, tmp, compression="snappy")
         tmp.replace(final)  # readers never see half-written files
         written.append(final)

@@ -78,11 +78,12 @@ class FakeWikidata:
 WALL = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)    # "now" for the healing window; ROW's window ends 10:15 the same day
 
 
-def _sink(wikidata=None, clock=None, cooldown=60.0, heal=120.0):
+def _sink(wikidata=None, clock=None, cooldown=60.0, heal=120.0, retry=0.0, limit=200):
     coll, kafka = FakeColl(), FakeKafka()
     kw = {"now": lambda: clock["t"]} if clock else {}
     sink = AlertSink("live", alerts_topic="alerts", coll=coll, kafka=kafka, wikidata=wikidata,
-                     cooldown_seconds=cooldown, heal_interval_seconds=heal, wall=lambda: WALL, **kw)
+                     cooldown_seconds=cooldown, heal_interval_seconds=heal, heal_retry_seconds=retry, heal_limit=limit,
+                     wall=lambda: WALL, **kw)
     return sink, coll, kafka
 
 
@@ -259,3 +260,95 @@ def test_healing_also_runs_on_a_batch_with_no_new_alerts():
     clock["t"] += 200
     sink.write([])                                                # a quiet batch
     assert next(iter(coll.docs.values()))["topic_id"] == "Q1490"
+
+
+class OnlyZebraHasAnItem:
+    """Wikidata knows one page only; every other topic has no item."""
+
+    def __init__(self):
+        self.asked = []
+
+    def lookup_many(self, lang, titles):
+        self.asked.append(list(titles))
+        return {t: WikidataInfo("Q1" if t == "Zebra" else None, None) for t in titles}
+
+
+def _missing(topic):
+    return {"run_id": "live", "alert_id": topic, "lang": "en", "topic": topic, "topic_id": None, "country": None,
+            "window_end": "2026-12-02T09:15:00Z", "first_seen": "x"}
+
+
+def test_topics_with_no_wikidata_item_cannot_starve_the_ones_behind_them():
+    # 60 topics sort before "Zebra" and have no item. Each pass looks up 20 topics, so without a retry delay the same
+    # first 20 would be tried forever and Zebra would never be reached.
+    clock, wd = {"t": 1000.0}, OnlyZebraHasAnItem()
+    sink, coll, _ = _sink(wd, clock, heal=120, retry=6 * 3600, limit=20)
+    for i in range(60):
+        coll.docs[("live", f"A{i:02d}")] = _missing(f"A{i:02d}")
+    coll.docs[("live", "Zebra")] = _missing("Zebra")
+    for _ in range(5):
+        sink.write([])
+        clock["t"] += 121
+    assert coll.docs[("live", "Zebra")]["topic_id"] == "Q1"
+    tried = [t for batch in wd.asked for t in batch]
+    assert len(tried) == len(set(tried))                    # nobody was asked about twice within the retry delay
+
+
+def test_a_topic_with_no_item_is_tried_again_after_the_retry_delay():
+    clock, wd = {"t": 1000.0}, OnlyZebraHasAnItem()
+    sink, coll, _ = _sink(wd, clock, heal=120, retry=600, limit=20)
+    coll.docs[("live", "Nobody")] = _missing("Nobody")
+    sink.write([])
+    clock["t"] += 121
+    sink.write([])
+    assert sum("Nobody" in b for b in wd.asked) == 1       # still waiting out the retry delay
+    clock["t"] += 600
+    sink.write([])
+    assert sum("Nobody" in b for b in wd.asked) == 2
+
+
+# ------------------------------------------------------------------ heartbeat
+
+
+class FakeBeats:
+    def __init__(self, fail=False):
+        self.docs, self.fail = {}, fail
+
+    def replace_one(self, flt, doc, upsert=False):
+        if self.fail:
+            from pymongo.errors import AutoReconnect
+
+            raise AutoReconnect("mongo down")
+        self.docs[flt["_id"]] = doc
+
+
+def _beat_sink(beats, clock=None):
+    sink, _, _ = _sink(None, clock)
+    sink.heartbeat_coll = beats
+    return sink
+
+
+def test_the_heartbeat_records_when_the_detector_reported_and_how_far_it_has_read():
+    beats = FakeBeats()
+    _beat_sink(beats).heartbeat({"batchId": 41, "eventTime": {"max": "2026-12-02T11:59:30.000Z", "min": "x"}})
+    assert beats.docs["live"] == {"_id": "live", "run_id": "live", "at": "2026-12-02T12:00:00Z", "batch": 41,
+                                  "newest_event": "2026-12-02T11:59:30.000Z"}
+
+
+def test_an_idle_batch_keeps_the_last_known_newest_event():
+    # Spark reports eventTime only for batches that read something; a quiet batch must not erase what was read before.
+    beats = FakeBeats()
+    sink = _beat_sink(beats)
+    sink.heartbeat({"batchId": 41, "eventTime": {"max": "2026-12-02T11:59:30.000Z"}})
+    sink.heartbeat({"batchId": 42, "numInputRows": 0})
+    sink.heartbeat(None)                                  # no progress report yet
+    assert beats.docs["live"]["newest_event"] == "2026-12-02T11:59:30.000Z" and beats.docs["live"]["batch"] is None
+
+
+def test_a_failed_heartbeat_never_raises():
+    _beat_sink(FakeBeats(fail=True)).heartbeat({"batchId": 1})        # must not stop the stream
+
+
+def test_without_a_heartbeat_collection_nothing_happens():
+    sink, _, _ = _sink(None)
+    sink.heartbeat({"batchId": 1})
