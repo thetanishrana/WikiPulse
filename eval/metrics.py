@@ -353,7 +353,8 @@ def _delay(s: dict[str, Any]) -> str:
     return "n/a" if s["median"] is None else f"{s['median']:.1f} / {s['p90']:.1f} min (n={s['n']})"
 
 
-def render_markdown(res: dict[str, Any], run_id: str, lang: str, precision: dict[str, Any] | None) -> str:
+def render_markdown(res: dict[str, Any], run_id: str, lang: str, precision: dict[str, Any] | None,
+                    baseline_note: str | None = None) -> str:
     a = res["wikipulse"]
     bs = res["baselines"]
     days = a["days"]
@@ -369,9 +370,10 @@ def render_markdown(res: dict[str, Any], run_id: str, lang: str, precision: dict
         "# Results",
         "",
         (f"Run `{run_id}`, language `{lang}`, {len(days)} days: {days[0]} to {days[-1]} (UTC). "
-         "Regenerate with `python -m eval.metrics` (see the module docstring for the exact command and definitions)."),
+         + ("Regenerate with `python -m eval.backtest` (see its docstring)." if baseline_note
+          else "Regenerate with `python -m eval.metrics` (see the module docstring for the exact command and definitions).")),
         "",
-        f"Alerts before {BASELINE_SWITCH} used the default baseline; later alerts used the learned baselines.",
+        baseline_note or f"Alerts before {BASELINE_SWITCH} used the default baseline; later alerts used the learned baselines.",
         *(["", "Revert-like edits (undo, rollback, vandalism cleanup) were not counted by the detector, and delay is replayed the same way."]
           if res.get("ignore_reverts") else []),
         "",
