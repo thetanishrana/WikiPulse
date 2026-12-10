@@ -42,7 +42,7 @@ All 30 dropped rows are Tanish's "unsure" answers; Neha's file has none, so part
 labelers using "unsure" differently. `eval.metrics` uses the agree-else-unsure rule on English topics only, which is
 why its row above (22.6%) differs from both.
 
-## What the revert filter does to precision
+## What the revert filter does to precision (a replay; see the direct measurement below, which disagrees)
 
 `python -m eval.filter_vs_labels --start 2026-12-01 --end 2026-12-05 --labels labels/labels_neha.csv labels/labels_partner.csv`
 writes `docs/results/filter_vs_labels_2026-12-01_2026-12-05.json`. It replays the archive with and without revert-like
@@ -57,6 +57,29 @@ the filter keeps (28) and drops (72). All 100 first windows are reproduced by th
 
 Intervals are wide (for example 48% to 89% for 11/15). This is a replay on a sample, not a measurement of the live run
 after the switch.
+
+## Precision of the filtered detector, measured directly (Dec 8 to Dec 10)
+
+`labels/labels_template_filtered.csv` is every topic whose first alert fell between 2026-12-08T16:15Z and 2026-12-10T17:00Z, with
+`ignore_revert_edits` on: 65 topics (en 37, de 18, fr 6, es 4). The whole pool, not a sample. One labeler so far
+(`labels/labels_filtered_tanish.csv`, who could not judge most non-English topics and marked them unsure).
+
+`python -m eval.live_precision --labels labels/labels_filtered_tanish.csv --start 2026-12-08 --end 2026-12-10`
+writes `docs/results/live_precision_2026-12-08_2026-12-10.json`.
+
+| Group | Topics | Real | Not an event | Unsure | Precision of those judged (95% CI) |
+|---|---|---|---|---|---|
+| All | 65 | 5 | 26 | 34 | 5 of 31 = 16% (7% to 33%) |
+| English only | 37 | 5 | 23 | 9 | 5 of 28 = 18% (8% to 36%) |
+| Same first alert as without the filter | 54 | 5 | 18 | 31 | 5 of 23 = 22% (10% to 42%) |
+| Delayed by the filter (it would have alerted earlier on a revert-driven window) | 11 | 0 | 8 | 3 | 0 of 8 = 0% (0% to 32%) |
+
+This contradicts the replay estimate above (61% to 73% for kept alerts). The replay counted a topic as kept only when its first
+window was unchanged, which left out the delayed topics (none of 8 judged real); that does not account for all of the gap (the
+same-first-window group is 22%). Other likely contributors: a different period, one labeler with half the answers unsure,
+inconsistent judgments on tournament and season pages. The claim that the filter raises precision is therefore not made. Still
+solid: the volume cut (58% to 68%), recall mostly kept (23 of 26 in the backtest), and the on-portal share doubling (2.7% to 6.1%).
+A second labeler on the same file would settle how much is one person's judgment.
 
 ## Tuning sweep and the revert filter (Nov 30 to Dec 4)
 
