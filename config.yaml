@@ -129,6 +129,7 @@ wikidata:
   cooldown_seconds: 60            # after a failed lookup, skip enrichment this long so alerts keep flowing
   heal_interval_seconds: 120      # how often the alert sink retries earlier windows that still lack a Wikidata ID
   heal_hours: 24                  # ...looking back this far
+  heal_retry_hours: 6             # a topic healing found no Wikidata item for is not tried again this long (so it cannot starve the others)
   country_properties: [P17, P27, P495]   # country, citizenship, country of origin; first found wins
 
 web:

@@ -308,3 +308,16 @@ def test_the_report_still_renders_when_there_were_no_wikipulse_alerts():
                          "baseline_std": pd.Series([], dtype=float)})
     res = compare(_gt([(D1, "Quake", "x")]), {"Quake": "Quake"}, none, EVENTS, [D1], DET)
     assert "Edit-count baseline" in render_markdown(res, "live", "en", None)
+
+
+def test_delay_comes_from_the_topics_first_window_only():
+    # "Quake" alerts in two windows on Dec 1. The first window could not be replayed from the archive (no fire time),
+    # the second could. The delay of the topic's first window of the day is unknown, so it must not borrow the second's.
+    wins = _windows([("Quake", ts(1, 10, 0)), ("Quake", ts(1, 10, 5))])
+    wins["first_edit"] = pd.to_datetime([pd.NaT, ts(1, 10, 5)], utc=True)
+    wins["fire_time"] = pd.to_datetime([pd.NaT, ts(1, 10, 7)], utc=True)
+    r = evaluate(GT, CANON, wins, EVENTS, [D1])
+    assert r["delay_minutes_all"]["n"] == 0
+    wins["first_edit"] = pd.to_datetime([ts(1, 10, 0), ts(1, 10, 5)], utc=True)
+    wins["fire_time"] = pd.to_datetime([ts(1, 10, 4), ts(1, 10, 9)], utc=True)
+    assert evaluate(GT, CANON, wins, EVENTS, [D1])["delay_minutes_all"]["median"] == 4.0   # the first window's 4 minutes

@@ -75,7 +75,7 @@ job (267 and 267 on Dec 5); the committed reports are `docs/results/sweep_check_
 
 ## Baselines barely matter
 
-`data/baselines` has 29,856 rows and only 60 have `std_count` above the detector's `min_std` of 1.0:
+`data/baselines` (rebuilt 2026-12-10) has 45,763 rows and only 48 have `std_count` above the detector's `min_std` of 1.0 (the 2026-12-07 build had 29,856 rows and 60). The counts move with each rebuild; the conclusion does not:
 
 ```bash
 .venv/bin/python -I -c "import pyarrow.dataset as ds; b=ds.dataset('data/baselines',format='parquet',partitioning='hive').to_table().to_pandas(); print(len(b), int((b.std_count>1).sum()))"
@@ -88,3 +88,12 @@ With the default baseline (mean 0.5, std 1.0) a score of 4 needs at least 5 edit
 
 Market sizing and pricing in the report are external sources, not WikiPulse results. The demo hour
 (Dec 1, 17:00 to 18:00 UTC) was chosen because 4 of its 5 alerts were labeled real: it illustrates, it does not measure.
+
+## Audit, 2026-12-10
+
+Every figure in `docs/report.md` and the deck (`slides/presentation.pptx`, as of #28) was checked against the files above.
+
+- **Matches its source:** the results table in 6.1, the ceiling table, the sweep table in 6.4, the precision and agreement figures, the filter-versus-labels table, section 7 (insights), the deck's recall, delay, volume, precision and ceiling charts, and the "real alert" example on slide 6 (Cade Klubnik, en, 2026-11-30: peak 6 edits by 3 people, score 5.5).
+- **Out of date when checked, fixed here:** the staleness badge is 90 minutes, not 45 (report 4 and the runbook); the baselines counts moved after the 2026-12-10 rebuild.
+- **Out of date, owned by others:** test count 216 is now 293 (report line 87; deck slides 1 and 7); "4.7M history rows" becomes 5.36M once the French rows are in `docs/benchmarks.md` (slide 7); report lines about history conversion not being built (sections 8 and 9); deck slide 5 (baselines count) and slide 6 ("45 minutes").
+- **Cannot be checked from the repo:** the market sizing, vendor pricing and competitor claims (report section 2 and deck slide 3).

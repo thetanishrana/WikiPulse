@@ -47,8 +47,8 @@ KEYS = ["source", "lang", "topic"]
 
 
 def without_reverts(events: DataFrame) -> DataFrame:
-    """Drop edits whose summary is revert-like (see common/reverts.py). Needs `lang` and `text`."""
-    return events.where(~spark_is_revert(F.col("lang"), F.col("text")))
+    """Drop edits whose summary is revert-like (see common/reverts.py). Needs `source`, `lang` and `text`."""
+    return events.where(~spark_is_revert(F.col("lang"), F.col("text"), F.col("source")))
 
 
 def parse_events(df: DataFrame, ignore_reverts: bool = False) -> DataFrame:

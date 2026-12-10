@@ -165,7 +165,9 @@ def evaluate(
         edited_by_next_day = edited.get(d, set()) | edited.get(d + timedelta(days=1), set())
         detectable = [bool(k & edited_by_next_day) for k in keys]
         today = w[w["day"] == d].sort_values("window_start", kind="stable")
-        first = today.groupby("topic", sort=True).first()
+        # The first window of each topic as a whole row: groupby().first() would take the first non-null value of each
+        # column separately, mixing a later window's fire time with the first window's first edit.
+        first = today.drop_duplicates("topic", keep="first").set_index("topic").sort_index()
         delay = ((first["fire_time"] - first["first_edit"]).dt.total_seconds() / 60).dropna()
         hit_topics = set().union(*keys) if keys else set()
         all_delays += [float(x) for x in delay]
