@@ -9,19 +9,19 @@ Estimated at about 0.43 seconds per word (the same pace as the previous version 
 
 | # | Slide | Words | Est. speaking time | Cumulative |
 |---|---|---:|---:|---:|
-| 1 | Title and value proposition | 81 | 0:35 | 0:35 |
+| 1 | Title and value proposition | 82 | 0:35 | 0:35 |
 | 2 | Problem | 100 | 0:43 | 1:18 |
-| 3 | Market opportunity | 113 | 0:49 | 2:07 |
-| 4 | Why Wikipedia | 100 | 0:43 | 2:50 |
-| 5 | Solution and workflow | 118 | 0:51 | 3:41 |
-| 6 | Product view | 121 | 0:52 | 4:33 |
-| 7 | Architecture | 121 | 0:52 | 5:25 |
-| 8 | Results: recall and delay (backtest and live week) | 160 | 1:09 | 6:34 |
-| 9 | Results: precision and noise | 121 | 0:52 | 7:26 |
-| 10 | TextEvent extensibility and Bluesky | 121 | 0:52 | 8:18 |
-| 11 | Insights and limitations | 114 | 0:49 | 9:07 |
-| 12 | Roadmap and closing | 118 | 0:51 | 9:58 |
-| | **Total** | **1388** | **9:58** | |
+| 3 | Market opportunity | 113 | 0:48 | 2:06 |
+| 4 | Why Wikipedia | 100 | 0:43 | 2:49 |
+| 5 | Solution and workflow | 118 | 0:51 | 3:40 |
+| 6 | Product view | 121 | 0:52 | 4:32 |
+| 7 | Architecture | 121 | 0:52 | 5:24 |
+| 8 | Results: recall and delay (backtest and live week) | 160 | 1:09 | 6:33 |
+| 9 | Results: precision and noise | 136 | 0:58 | 7:31 |
+| 10 | TextEvent extensibility and Bluesky | 121 | 0:52 | 8:23 |
+| 11 | Insights and limitations | 115 | 0:49 | 9:12 |
+| 12 | Roadmap and closing | 118 | 0:51 | 10:03 |
+| | **Total** | **1405** | **10:03** | |
 
 The talk runs about 9:58 against a 13:00 slot, which leaves about 3:02 for questions and for the live demo if you want one. It is inside the 11:03 speaking budget (85% of the slot) with about 1:05 to spare.
 
@@ -32,8 +32,8 @@ The talk runs about 9:58 against a 13:00 slot, which leaves about 3:02 for quest
 | 8 min | 6:48 | 0.68x |
 | 10 min | 8:30 | 0.85x |
 | 13 min (confirmed slot) | 11:03 | 1.11x |
-| 15 min | 12:45 | 1.28x |
-| 20 min | 17:00 | 1.71x |
+| 15 min | 12:45 | 1.27x |
+| 20 min | 17:00 | 1.69x |
 
 If the slot gets shorter, cut slides 4 (Why Wikipedia) and 7 (Architecture) to one sentence each and fold slide 9 into slide 8. With the 13-minute slot there is room for the live demo (`scripts/demo_replay.sh`, about 2 minutes) after slide 6 if you shorten nothing else: the talk plus the demo is about 11:58, which fits the slot but goes past the 11:03 speaking budget and leaves about 1:02 for questions.
 
@@ -51,7 +51,7 @@ If the slot gets shorter, cut slides 4 (Why Wikipedia) and 7 (Architecture) to o
 
 ### Slide 1: Title and value proposition (about 0:35)
 
-Good afternoon. WikiPulse watches Wikipedia's public edit stream and turns sudden bursts of editing into ranked, multilingual stories within minutes. It runs on four languages, English, Spanish, German and French, and when it fires, the median delay from the first edit in the window is 6.4 minutes. I want to be straight about where we are: the engineering works end to end and is tested, while the detector's quality is the open question. I will show you the evidence either way.
+Good afternoon. WikiPulse watches Wikipedia's public edit stream and turns sudden bursts of editing into ranked, multilingual stories within minutes. It runs on four languages, English, Spanish, German and French, and when it fires, the median delay from the first edit in the window is about 9.6 minutes. I want to be straight about where we are: the engineering works end to end and is tested, while the detector's quality is the open question. I will show you the evidence either way.
 
 *Sources: docs/report.md §1, §6.1*
 
@@ -99,9 +99,9 @@ Now the results. First, a backtest on 15 days of history, November 15 to 29, cov
 
 ### Slide 9: Results: precision and noise (about 0:52)
 
-Precision comes from a hand-labeled sample of 100 alerts, judged by two people. Thirty were dropped because someone said unsure. Of the remaining 70, 13 were real events: 18.6 percent, with an interval of 11 to 29 and a kappa of 0.63. That is the unfiltered detector, and many alerts were reverts and cleanup. With the revert filter, live since December 8th, alert topics per day fell from 132.6 to 41.8 at the same recall in the sweep. In a replay, 64 percent of kept alerts, 18 of 28, were real on one labeler's labels, and 73 percent, 11 of 15, under the two-labeler rule. Read that as a direction, not a rate: the intervals run roughly 39 to 89 percent.
+Precision first. In our hand-labeled sample of 100 alerts, judged by two people, 13 of the 70 judged were real: 18.6 percent, with an interval of 11 to 29. That is the unfiltered detector. The revert filter, live since December 8th, cut alert topics per day from 132.6 to 41.8 at the same recall. A replay on the old labels suggested it also raised precision, to 61 to 73 percent. But when we labeled every alert the filtered detector raised from December 8th to 10th, 65 topics, one labeler, 5 of the 31 judged were real: 16 percent, with an interval of 7 to 33. So we do not claim the filter makes alerts more accurate. It makes the feed about two thirds shorter and keeps most of what we recalled; precision is low either way.
 
-*Sources: docs/report.md §6.3, §6.4; labels/labeling_results_drop_unsure.json*
+*Sources: docs/report.md §6.3, §6.4, §6.5; labels/labeling_results_drop_unsure.json, labels/labels_filtered_tanish.csv*
 
 ### Slide 10: TextEvent extensibility and Bluesky (about 0:52)
 
@@ -111,7 +111,7 @@ The business value of the TextEvent contract is that a new stream costs one coll
 
 ### Slide 11: Insights and limitations (about 0:49)
 
-The key insight explains the low recall. Of 441 portal articles, 38 percent had even one edit in a 15-minute window on their day, and only about 7.5 percent had three or more. So any detector needing a three-edit burst has a ceiling near 7.5 percent, and most notable events simply do not create bursts. Other findings, all small-sample: English alerted first on all three topics alerted in several languages, and among topics with a country, the United States leads at 35 percent. Limitations: five to six days of data, English-only recall, a curated English ground truth that undercounts real events, thin baselines, and category rankings that rest on one to three alerted articles.
+The key insight explains the low recall. Of 441 portal articles, 38 percent had even one edit in a 15-minute window on their day, and only about 7.5 percent had three or more. So any detector needing a three-edit burst has a ceiling near 7.5 percent, and most notable events simply do not create bursts. Other findings, all small-sample: English alerted first on all three topics alerted in several languages, and among topics with a country, the United States leads at 35 percent. Limitations: six live days plus a 15-day backtest, English-only recall, a curated English ground truth that undercounts real events, thin baselines, and category rankings that rest on one to three alerted articles.
 
 *Sources: docs/report.md §6.2, §7, §8*
 
