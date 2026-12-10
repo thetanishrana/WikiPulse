@@ -107,14 +107,19 @@ def replay(
     sleep: Callable[[float], None] = time.sleep,
     progress_every: int = 50_000,
 ) -> int:
-    """Send events to `topic`. Returns the number sent."""
+    """Send events to `topic`. Returns the number sent.
+
+    Pacing starts at the first event, not when this is called: `events` loads lazily, and the time spent
+    loading must not put every event behind schedule (which would send them all in one burst).
+    """
     sent = 0
     t0_event: datetime | None = None
-    t0_wall = now()
+    t0_wall = 0.0
     for ev in events:
         if speed > 0:
             ts = datetime.fromisoformat(ev["event_time"])
-            t0_event = t0_event or ts
+            if t0_event is None:
+                t0_event, t0_wall = ts, now()
             due = t0_wall + (ts - t0_event).total_seconds() / speed
             if (wait := due - now()) > 0:
                 sleep(wait)
