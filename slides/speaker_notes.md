@@ -3,34 +3,39 @@
 
 Deck: `slides/presentation.pptx`, 12 slides. The notes below are identical to the notes embedded in the deck.
 
-## Timing breakdown (provisional)
+## Timing breakdown (slot confirmed: 13 minutes)
+
+Estimated at about 0.43 seconds per word (the same pace as the previous version of these notes), counting the spoken text only, not the source lines.
 
 | # | Slide | Words | Est. speaking time | Cumulative |
 |---|---|---:|---:|---:|
 | 1 | Title and value proposition | 81 | 0:35 | 0:35 |
 | 2 | Problem | 100 | 0:43 | 1:18 |
-| 3 | Market opportunity | 113 | 0:48 | 2:06 |
-| 4 | Why Wikipedia | 100 | 0:43 | 2:49 |
-| 5 | Solution and workflow | 118 | 0:51 | 3:40 |
-| 6 | Product view | 116 | 0:50 | 4:30 |
-| 7 | Architecture | 115 | 0:49 | 5:19 |
-| 8 | Results: recall and delay | 97 | 0:42 | 6:01 |
-| 9 | Results: precision and noise | 121 | 0:52 | 6:53 |
-| 10 | TextEvent extensibility and Bluesky | 121 | 0:52 | 7:45 |
-| 11 | Insights and limitations | 114 | 0:49 | 8:34 |
-| 12 | Roadmap and closing | 118 | 0:51 | 9:25 |
-| | **Total** | **1314** | **9:25** | |
+| 3 | Market opportunity | 113 | 0:49 | 2:07 |
+| 4 | Why Wikipedia | 100 | 0:43 | 2:50 |
+| 5 | Solution and workflow | 118 | 0:51 | 3:41 |
+| 6 | Product view | 121 | 0:52 | 4:33 |
+| 7 | Architecture | 121 | 0:52 | 5:25 |
+| 8 | Results: recall and delay (backtest and live week) | 160 | 1:09 | 6:34 |
+| 9 | Results: precision and noise | 121 | 0:52 | 7:26 |
+| 10 | TextEvent extensibility and Bluesky | 121 | 0:52 | 8:18 |
+| 11 | Insights and limitations | 114 | 0:49 | 9:07 |
+| 12 | Roadmap and closing | 118 | 0:51 | 9:58 |
+| | **Total** | **1388** | **9:58** | |
 
-### If the slot is a different length (scale each slide proportionally)
+The talk runs about 9:58 against a 13:00 slot, which leaves about 3:02 for questions and for the live demo if you want one. It is inside the 11:03 speaking budget (85% of the slot) with about 1:05 to spare.
+
+### If the slot changes (scale each slide proportionally)
 
 | Slot | Speaking budget (about 85% of slot, rest for Q&A) | Scale vs. current notes |
 |---|---|---:|
-| 8 min | 6:48 | 0.72x |
-| 10 min | 8:30 | 0.90x |
-| 15 min | 12:45 | 1.36x |
-| 20 min | 17:00 | 1.81x |
+| 8 min | 6:48 | 0.68x |
+| 10 min | 8:30 | 0.85x |
+| 13 min (confirmed slot) | 11:03 | 1.11x |
+| 15 min | 12:45 | 1.28x |
+| 20 min | 17:00 | 1.71x |
 
-If the slot is much shorter than the estimate, cut slides 4 (Why Wikipedia) and 7 (Architecture) to one sentence each and fold slide 9 into slide 8. If it is much longer, expand the live demo (`scripts/demo_replay.sh`, about 2 minutes) after slide 6.
+If the slot gets shorter, cut slides 4 (Why Wikipedia) and 7 (Architecture) to one sentence each and fold slide 9 into slide 8. With the 13-minute slot there is room for the live demo (`scripts/demo_replay.sh`, about 2 minutes) after slide 6 if you shorten nothing else: the talk plus the demo is about 11:58, which fits the slot but goes past the 11:03 speaking budget and leaves about 1:02 for questions.
 
 ## Validation notes
 
@@ -39,6 +44,8 @@ If the slot is much shorter than the estimate, cut slides 4 (Why Wikipedia) and 
 - The Bluesky collector (slide 10) does not exist in the repo; the deck says so.
 - The repo has no product screenshots. The story card on slide 6 is an illustrative rendering of a real alert; replace it with a screenshot of `http://localhost:8000/?run=demo` after `scripts/demo_replay.sh` if you want a live capture.
 - Report sections 6.1 and 7 use the same 6 days, alerts and 441 portal articles (regenerated 2026-12-09), so their counts agree.
+- Slide 8 also shows the 15-day backtest (Nov 15 to 29, 1,430 portal articles). Its figures come from `docs/results/backtest_2026-11-15_2026-11-29.json` and the `_no_reverts` file, summarized in `docs/numbers.md`. The edit-count rule it is compared with runs about 20% more alerts (10+ edits) and 9% more (13+ edits, reverts ignored) than WikiPulse, so "same volume" means roughly matched, not exact; the slide footnote says so.
+- Slide 6 describes the live page's warning: it appears when the detector stops reporting or no new edits arrive for 10 minutes (`web.stale_event_minutes` in `config.yaml`).
 
 ## Notes by slide
 
@@ -68,27 +75,27 @@ Why Wikipedia as the sensor? Six reasons, all visible in the code. It is an open
 
 ### Slide 5: Solution and workflow (about 0:51)
 
-Here is the whole method. Each edit becomes a source-agnostic TextEvent. Spark counts edits and distinct human editors per topic in fifteen-minute windows, sliding every five minutes. A window alerts when at least three distinct non-bot editors are involved and the score is at least four, where score is the edit count minus the topic's baseline mean, divided by its standard deviation with a floor of one. One honest detail: learned baselines barely change this, because only 60 of about 30,000 have a deviation above the floor. In practice the rule is at least five edits by three humans in fifteen minutes. The same Spark job runs live and in backtests, so what we measure is what ships.
+Here is the whole method. Each edit becomes a source-agnostic TextEvent. Spark counts edits and distinct human editors per topic in fifteen-minute windows, sliding every five minutes. A window alerts when at least three distinct non-bot editors are involved and the score is at least four, where score is the edit count minus the topic's baseline mean, divided by its standard deviation with a floor of one. One honest detail: learned baselines barely change this, because only 48 of about 46,000 have a deviation above the floor. In practice the rule is at least five edits by three humans in fifteen minutes. The same Spark job runs live and in backtests, so what we measure is what ships.
 
 *Sources: docs/report.md §4; config.yaml*
 
 ### Slide 6: Product view (about 0:50)
 
-This is what a user sees. Alerts about the same subject in different languages merge into one story, ranked by how many people are editing, with a boost per extra language and a fade as it goes quiet. Each story explains itself: how many different people, how many edits, against a normal quarter hour. Routine pages such as sports seasons, tournaments and lists are hidden by default, and a badge warns if no alert has appeared for 45 minutes, so silence is not mistaken for a calm world. One caveat: the repo has no screenshots, so this card is an illustrative rendering of a real alert from November 30th, not a capture of the live page.
+This is what a user sees. Alerts about the same subject in different languages merge into one story, ranked by how many people are editing, with a boost per extra language and a fade as it goes quiet. Each story explains itself: how many different people, how many edits, against a normal quarter hour. Routine pages such as sports seasons, tournaments and lists are hidden by default, and the page warns if the detector stops reporting or no new edits arrive for 10 minutes, so silence is not mistaken for a calm world. One caveat: the repo has no screenshots, so this card is an illustrative rendering of a real alert from November 30th, not a capture of the live page.
 
 *Sources: web/static/app.js, web/app.py; docs/report.md §4; snapshots alerts.jsonl (real alert, 2026-11-30)*
 
 ### Slide 7: Architecture (about 0:49)
 
-Architecture, left to right. A collector reads the Wikimedia stream, filters to articles in four languages, hashes editors and publishes TextEvents to Kafka. Spark Structured Streaming scores windows against baselines and writes alerts to Kafka and MongoDB, upserted so retries never duplicate. A FastAPI page reads MongoDB. Below, a Parquet archive feeds the baselines job, and an evaluation lab replays history through the same job and scores it against the portal. Engineering evidence: 216 tests pass on fixtures with no Kafka or internet and CI is green; a month of history, 4.7 million rows, validated with none invalid; and the MapReduce versus Spark benchmark shows no meaningful difference, 50.7 versus 52.2 seconds, on one machine.
+Architecture, left to right. A collector reads the Wikimedia stream, filters to articles in four languages, hashes editors and publishes TextEvents to Kafka. Spark Structured Streaming scores windows against baselines and writes alerts to Kafka and MongoDB, upserted so retries never duplicate. A FastAPI page reads MongoDB. Below, a Parquet archive feeds the baselines job, and an evaluation lab replays history through the same job and scores it against the portal. Engineering evidence: 293 tests pass on fixtures with no Kafka or internet and CI is green; a month of history, 5.36 million rows across English, Spanish, German and French, validated with none invalid; and the MapReduce versus Spark benchmark shows no meaningful difference, 50.7 versus 52.2 seconds, on one machine.
 
 *Sources: docs/report.md §4, §5; docs/benchmarks.md*
 
 ### Slide 8: Results: recall and delay (about 0:42)
 
-Now the results: six days of live English data, scored against the Wikipedia Current Events portal. Against a plain edit-count baseline at similar alert volume, WikiPulse is ahead but in the same range: 0.7 percent recall on all 441 portal articles versus 0.4, and 1.8 percent versus 1.2 on the 169 detectable ones. When it fires, it is fast: median 6.4 minutes and 90th percentile 11.9, against 9.0 and 13.0 for the baseline. Delay for portal-confirmed alerts rests on only three alerts, so treat it as anecdotal. We will not dress this up: recall is very low.
+Now the results. First, a backtest on 15 days of history, November 15 to 29, covering 1,430 portal articles: WikiPulse caught 5.0 percent of the 518 detectable ones, 26 articles, against 1.5 percent for an edit-count rule at the same volume. With reverts ignored it is 4.4 percent, 23 articles, against 0.2 percent, at about 31 alerts a day. The live week is the small version: six days of live English data, scored against the Wikipedia Current Events portal. Against a plain edit-count baseline at similar alert volume, WikiPulse is ahead but in the same range: 0.7 percent recall on all 441 portal articles versus 0.4, and 1.8 percent versus 1.2 on the 169 detectable ones. When it fires, it is fast: median 6.4 minutes and 90th percentile 11.9, against 9.0 and 13.0 for the baseline. Delay for portal-confirmed alerts rests on only three alerts, so treat it as anecdotal. We will not dress this up: recall is very low.
 
-*Sources: docs/report.md §6.1; docs/results.md*
+*Sources: docs/report.md §6.1; docs/results.md; docs/backtest.md; docs/backtest_no_reverts.md; docs/numbers.md*
 
 ### Slide 9: Results: precision and noise (about 0:52)
 
