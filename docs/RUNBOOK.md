@@ -65,6 +65,8 @@ the demo detector running; `--speed 120` halves the replay time.
 
 ## When something goes wrong
 
+A service that was stopped by hand (`docker stop`, `docker kill`, `docker compose stop`) is not restarted by Docker; only one that crashes by itself is. After stopping or killing one, start it again with `docker compose start <service>`. The pipeline recovers on its own after that: the collector resumes from its saved event ID, the archiver and the detector resume from their committed Kafka positions and checkpoint (tested 2026-12-10, see `docs/numbers.md`), and a Kafka or MongoDB restart of a few seconds is ridden out by the others.
+
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | `Cannot connect to the Docker daemon` | Docker Desktop not running | `open -a Docker`, wait for it, retry |

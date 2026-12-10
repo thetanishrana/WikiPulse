@@ -145,6 +145,21 @@ The first run of this test crashed the job with `OutOfMemoryError`: it read the 
 535,000 events overflowed the 1 GB JVM heap. The same would have happened after a long outage on the live detector. The
 source now reads at most `detection.max_offsets_per_trigger` (50,000) events per batch; a live batch holds about 60.
 
+## Failure tests on the live stack (2026-12-10, 18:13Z to 18:34Z)
+
+Four disruptions in 20 minutes, with the collector, archiver, detector, Kafka, MongoDB and web page running:
+
+| Disruption | What happened |
+|---|---|
+| Detector killed with SIGKILL and left down for about 5 minutes | The page showed "Detector not responding, last seen 6 min ago" (the heartbeat warning, in a real browser). On start the job resumed from its checkpoint at the next batch number (18,811 then 18,812), read the backlog and was healthy within a minute. |
+| Collector killed and left down for 90 seconds | It restarted with "resume id: yes" and reconnected. No gap in the archive. |
+| Kafka restarted | Back healthy in 7 seconds. The collector and detector kept running with no errors; the archiver kept writing. |
+| MongoDB restarted | Back healthy in 7 seconds. The detector kept running (0 restarts, 0 errors) and the web page answered right after. |
+
+After all four: the archive had no gap longer than 3 seconds and no quiet minute from 18:00Z; the live job's stored alerts for the windows that span the disruptions matched a replay of the archive (3 and 3, identical); no duplicate `(run_id, alert_id)` in MongoDB. The archive held 22 duplicate event ids, which is the documented at-least-once behavior: the restarted collector re-sends events since its last saved ID. The detector drops them by `event_id` (its alerts matched the replay) and the daily compaction removes them from the archive.
+
+What this does not show: only 3 alert windows fell in the compared range (a quiet half hour), so the alert comparison is weak evidence; the data path (no gap, no loss, no duplicate alerts) is the stronger result. Docker's restart policy was not exercised: `docker kill` is treated as a manual stop and does not restart a container, and a process cannot kill a container's init from inside it, so after a manual kill start it with `docker compose start <service>`.
+
 ## Baselines barely matter
 
 `data/baselines` (rebuilt 2026-12-10) has 45,763 rows and only 48 have `std_count` above the detector's `min_std` of 1.0 (the 2026-12-07 build had 29,856 rows and 60). The counts move with each rebuild; the conclusion does not:
