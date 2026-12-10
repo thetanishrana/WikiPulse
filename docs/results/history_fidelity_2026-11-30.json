@@ -18,6 +18,12 @@
       "history_events": 11253,
       "live_events": 11179,
       "within_tolerance": true
+    },
+    "fr": {
+      "difference_percent": 0.71,
+      "history_events": 21037,
+      "live_events": 20889,
+      "within_tolerance": true
     }
   },
   "tolerance_percent": 5.0,

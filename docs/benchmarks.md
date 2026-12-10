@@ -14,26 +14,28 @@ Needs Python 3.11 with the repo's pinned dependencies, Java 17 or 21, and Hadoop
 
 ```bash
 export WIKIPULSE_SALT=...        # any value, the same for every run; never committed
-# 0. download (English has one file per month; German and Spanish have one file per year)
+# 0. download (English has one file per month; German, Spanish and French have one file per year)
 B=https://dumps.wikimedia.org/other/mediawiki_history/2026-11
 mkdir -p data/dumps && cd data/dumps
 curl -L -C - -O $B/enwiki/2026-11.enwiki.2026-11.tsv.bz2
 curl -L -C - -O $B/eswiki/2026-11.eswiki.2026.tsv.bz2
 curl -L -C - -O $B/dewiki/2026-11.dewiki.2026.tsv.bz2
+curl -L -C - -O $B/frwiki/2026-11.frwiki.2026.tsv.bz2
 cd ../..
 # 1. check the column layout against the real file (the dump has no header row)
 python -m batch.history_check columns data/dumps/2026-11.dewiki.2026.tsv.bz2
 # 2. convert November 2026 with Spark (own directory, never the live archive)
 python -m batch.history --input data/dumps/2026-11.enwiki.2026-11.tsv.bz2 \
     data/dumps/2026-11.eswiki.2026.tsv.bz2 data/dumps/2026-11.dewiki.2026.tsv.bz2 \
-    --lang en --lang es --lang de --start 2026-11-01 --end 2026-12-01
+    data/dumps/2026-11.frwiki.2026.tsv.bz2 \
+    --lang en --lang es --lang de --lang fr --start 2026-11-01 --end 2026-12-01
 # 3. validate it and report coverage
 python -m batch.history_check validate --events data/events_history \
     --json docs/results/history_validate.json --doc docs/benchmarks.md
 # 4. compare with the live archive: unpack the events/ partitions for date=2026-11-30 from a
 #    data snapshot release into <live>/events, then
 python -m batch.history_check fidelity --history data/events_history --live <live>/events \
-    --date 2026-11-30 --lang en --lang es --lang de \
+    --date 2026-11-30 --lang en --lang es --lang de --lang fr \
     --json docs/results/history_fidelity_2026-11-30.json --doc docs/benchmarks.md
 # 5. benchmark MapReduce against Spark on one file (3 runs each) and compare the outputs
 PYSPARK_SUBMIT_ARGS="--driver-memory 12g pyspark-shell" python -m batch.history_bench \
@@ -46,27 +48,29 @@ PYSPARK_SUBMIT_ARGS="--driver-memory 12g pyspark-shell" python -m batch.history_
 <!-- COVERAGE:START -->
 Command: `python -m batch.history_check validate --events data/events_history`
 
-4,710,004 rows, 0 invalid (100.0% valid), 0 duplicate event ids.
+5,360,988 rows, 0 invalid (100.0% valid), 0 duplicate event ids.
 
 | lang | rows | days | first day | last day | longest run of consecutive days |
 |---|---:|---:|---|---|---:|
 | de | 500,961 | 30 | 2026-11-01 | 2026-11-30 | 30 |
 | en | 3,860,506 | 30 | 2026-11-01 | 2026-11-30 | 30 |
 | es | 348,537 | 30 | 2026-11-01 | 2026-11-30 | 30 |
+| fr | 650,984 | 30 | 2026-11-01 | 2026-11-30 | 30 |
 <!-- COVERAGE:END -->
 
 ## Fidelity against the live archive
 
 <!-- FIDELITY:START -->
-Command: `python -m batch.history_check fidelity --history data/events_history --live /tmp/live/events --date 2026-11-30 --lang en --lang de --lang es`
+Command: `python -m batch.history_check fidelity --history data/events_history --live /tmp/live/events --date 2026-11-30 --lang en --lang es --lang de --lang fr`
 
 Window: 2026-11-30T02:12:00Z to 2026-12-01T00:00:00Z (the part of 2026-11-30 UTC that the live archive covers; it started mid-day). Tolerance: 5.0%.
 
 | lang | live archive | history dump | difference | within tolerance |
 |---|---:|---:|---:|---|
 | en | 97,415 | 98,188 | +0.79% | yes |
-| de | 15,281 | 15,393 | +0.73% | yes |
 | es | 11,179 | 11,253 | +0.66% | yes |
+| de | 15,281 | 15,393 | +0.73% | yes |
+| fr | 20,889 | 21,037 | +0.71% | yes |
 <!-- FIDELITY:END -->
 
 ## MapReduce vs Spark
@@ -115,13 +119,16 @@ once so no run pays for a cold disk cache.
 - Rows with no user name (suppressed by an administrator), no title, a malformed revision id or too few
   columns are dropped. `text` is the edit comment with the dump's escapes (backslash-n, -t, -r)
   turned back into real newline, tab and carriage-return characters; backslashes are not doubled in the dump.
-- Users are hashed with the `WIKIPULSE_SALT` of the run. These results used a salt that was not the
-  team's, so the user hashes will not match the live archive; event counts and ids are not affected.
+- Users are hashed with the `WIKIPULSE_SALT` of the run. The converted data (and so the coverage and
+  fidelity tables) uses the team's salt, so user hashes match the live archive: on 2026-11-30 every
+  live user in each language also appears in the history. The benchmark runs used a different salt,
+  the same for both jobs; it does not affect timings or the id comparison. Event counts and ids do
+  not depend on the salt.
 
 ## Scope and limits
 
-- Converted: 2026-11-01 to 2026-11-30 (30 consecutive days) for en, es and de. The German and
-  Spanish files cover the whole of 2026 and are filtered to that window. French was not converted.
+- Converted: 2026-11-01 to 2026-11-30 (30 consecutive days) for en, es, de and fr. The German,
+  Spanish and French files cover the whole of 2026 and are filtered to that window.
 - Fidelity: history had 0.66% to 0.79% more events than the live archive in each language on the
   part of 2026-11-30 that the live archive covers. We did not investigate the cause of the difference.
 - The benchmark is one file (English, November), one machine, Hadoop in local mode. It compares the
@@ -129,11 +136,11 @@ once so no run pays for a cold disk cache.
 - Hadoop ran in local mode on the local file system. HDFS was not used and there was no cluster; the
   proposal lists HDFS for storage at scale, which is not part of the T2 task.
 
-## Checks with the existing tools (run once on 2026-12-09)
+## Checks with the existing tools (run on 2026-12-10)
 
 - `python -m batch.baselines --input data/events_history --output data/baselines_history
-  --start 2026-11-01 --end 2026-11-15` read the history (1,344 buckets of 15 minutes) and wrote 61,887
-  topic baselines. The split is our default: learn from Nov 1 to 14, leave Nov 15 to 30 to be scored.
+  --start 2026-11-01 --end 2026-11-15` read the history (1,344 buckets of 15 minutes) and wrote 69,203
+  topic baselines for the four languages. The split is our default: learn from Nov 1 to 14, leave Nov 15 to 30 to be scored.
   The output went to a separate folder so the live baselines were not touched.
 - `eval.replay.iter_events("data/events_history", start="2026-11-30", end="2026-12-01", langs=["de"])`
   returned 15,925 events in event-time order with unique ids.
