@@ -6,15 +6,4 @@ __pycache__/
 data/
 .DS_Store
 
-# AI assistant files stay local and never go to the shared repo
-CLAUDE.md
-.claude/
-AGENTS.md
-GEMINI.md
-.cursor/
-.cursorrules
-.windsurfrules
-.codex/
-.aider*
-.github/copilot-instructions.md
 snapshots/

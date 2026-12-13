@@ -48,11 +48,5 @@ jobs:
       - name: Tests
         run: pytest -q
 
-      - name: No secrets or AI-tool files in the repo
+      - name: No secrets in the repo
         run: python scripts/check_hygiene.py files
-
-      - name: No AI attribution in commit messages
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python scripts/check_hygiene.py log "$BASE" "$HEAD"

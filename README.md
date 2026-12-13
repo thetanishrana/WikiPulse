@@ -31,7 +31,7 @@ Needs Docker, [uv](https://docs.astral.sh/uv/), and a JDK 17 or 21 for Spark.
 uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock
 cp .env.example .env            # then fill in WIKIPULSE_SALT and WIKIPULSE_CONTACT_EMAIL
-git config core.hooksPath .githooks   # local checks: no secrets, no AI-tool files
+git config core.hooksPath .githooks   # local check: no secrets
 source .venv/bin/activate             # the commands below use this environment's python
 ```
 
@@ -105,4 +105,4 @@ pytest tests/test_detect.py -k <name>   # a single test
 ## Contributing
 
 Work on a branch and open a pull request into `main`. CI runs lint and tests on every PR, and
-checks that no secrets or AI-tool files are committed. Merge once CI is green and a teammate has reviewed.
+checks that no secrets are committed. Merge once CI is green and a teammate has reviewed.

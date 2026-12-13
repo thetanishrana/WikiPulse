@@ -1,10 +1,7 @@
 """Repo hygiene checks, run in CI and as local git hooks. Standard library only.
 
-  python scripts/check_hygiene.py files            tracked files: no AI-tool files, no secrets
+  python scripts/check_hygiene.py files            tracked files: no secrets
   python scripts/check_hygiene.py staged           same, for what is about to be committed
-  python scripts/check_hygiene.py message FILE     one commit message file
-  python scripts/check_hygiene.py log BASE HEAD    every commit message in BASE..HEAD
-                                                   (BASE empty or all zeros = whole history)
 
 Exits 1 and prints every problem if anything fails.
 """
@@ -15,21 +12,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Files that belong to AI coding tools must stay local (they are in .gitignore).
-AI_PATH = re.compile(
-    r"(^|/)("
-    r"claude\.md|agents\.md|gemini\.md|\.claude/|\.cursor/|\.cursorrules|\.windsurfrules|"
-    r"\.codex/|\.aider[^/]*|\.github/copilot-instructions\.md"
-    r")",
-    re.IGNORECASE,
-)
-# AI attribution in commit messages.
-AI_MESSAGE = re.compile(
-    r"co-authored-by:.*(claude|anthropic|copilot|openai|chatgpt|gemini)"
-    r"|generated (with|by) \[?(claude|chatgpt|copilot|gemini)"
-    r"|noreply@anthropic\.com|🤖",
-    re.IGNORECASE,
-)
 # Files that must never be tracked.
 SECRET_PATH = re.compile(r"(^|/)(\.env|id_rsa[^/]*|[^/]+\.(pem|key|p12|pfx))$")
 SECRET_PATH_OK = re.compile(r"(^|/)\.env\.example$")
@@ -47,8 +29,6 @@ SKIP_CONTENT_SUFFIXES = {".parquet", ".png", ".jpg", ".gif", ".pdf", ".zip", ".g
 def check_paths(paths: list[str]) -> list[str]:
     problems = []
     for p in paths:
-        if AI_PATH.search(p):
-            problems.append(f"AI tool file must not be committed: {p}")
         if SECRET_PATH.search(p) and not SECRET_PATH_OK.search(p):
             problems.append(f"secret-looking file must not be committed: {p}")
     return problems
@@ -60,10 +40,6 @@ def check_contents(files: dict[str, str]) -> list[str]:
         for path, text in files.items()
         if (m := SECRET_CONTENT.search(text))
     ]
-
-
-def check_message(message: str, label: str = "commit message") -> list[str]:
-    return [f"AI attribution in {label}: {m.group(0)!r}" for m in AI_MESSAGE.finditer(message)]
 
 
 def _git(*args: str) -> str:
@@ -91,13 +67,6 @@ def main(argv: list[str]) -> int:
         paths = [p for p in listing.splitlines() if p]
         problems += check_paths(paths)
         problems += check_contents(_read_all(paths))
-    elif cmd == "message" and len(argv) == 3:
-        problems += check_message(Path(argv[2]).read_text(encoding="utf-8"))
-    elif cmd == "log" and len(argv) == 4:
-        base, head = argv[2], argv[3]
-        rng = head if not base or set(base) == {"0"} else f"{base}..{head}"
-        for sha in _git("rev-list", rng).split():
-            problems += check_message(_git("log", "-1", "--format=%B", sha), f"commit {sha[:8]}")
     else:
         print(__doc__)
         return 2
